@@ -175,6 +175,30 @@ class ProjectComponentRouterTestCase(TestCase):
         self.assertEqual(body["component_type"], "endpoint")
         self.assertEqual(body["secret_key"], "k")
 
+    async def test_a_created_component_is_listed_in_the_aisystem(self):
+        # Regression: the response schema aliased `components` to `get_components`
+        # while the router returns a dict, so the list came back empty.
+        project = await owned_project()
+        await ProjectConfig.objects.acreate(
+            project=project, name="Key", key="k",
+            category=ProjectConfigCategory.SECRETS, encrypted_value="cipher",
+        )
+        payload = {
+            "name": "litellm",
+            "component_type": "endpoint",
+            "protocol": "openai-chat",
+            "adapter": "openai",
+            "url": "http://example.com",
+            "secret_key": "k",
+        }
+        created = await client.post(f"/{project.pid}/components", json=payload)
+        self.assertEqual(200, created.status_code, created.text)
+
+        response = await client.get(f"/{project.pid}/aisystem")
+        self.assertEqual(200, response.status_code)
+        names = [c["name"] for c in response.data["components"]]
+        self.assertIn("litellm", names)
+
     async def test_create_endpoint_component_stores_a_typed_secret(self):
         project = await owned_project()
         payload = {

@@ -62,7 +62,10 @@ class AIComponentInSchema(Schema):
 
 
 class AISystemDetailOutSchema(ModelSchema):
-    components: list[AIComponentOutSchema] = Field(default=[], alias="get_components")
+    # The router returns a plain dict keyed "components" (the rows are built
+    # asynchronously with per-component secrets), so this field reads by name —
+    # the model-attribute alias "get_components" would never match a dict.
+    components: list[AIComponentOutSchema] = Field(default=[])
 
     class Meta:
         model = AISystem
