@@ -1,5 +1,6 @@
 from django.test import TestCase
 from ninja.testing import TestAsyncClient
+from unittest.mock import patch
 
 from aisc_backend.models import AIComponent, AIComponentType, Project, ProjectConfig, ProjectConfigCategory
 from aisc_evaluation.models import Evaluation, EvaluationPlugin, EvaluationStatus
@@ -198,6 +199,31 @@ class ProjectComponentRouterTestCase(TestCase):
         self.assertEqual(200, response.status_code)
         names = [c["name"] for c in response.data["components"]]
         self.assertIn("litellm", names)
+
+    async def test_list_models_from_a_url_and_key(self):
+        project = await owned_project()
+        with patch(
+            "aisc_backend.routers.project.list_openai_models",
+            return_value=["gpt-4o-mini", "gpt-4o"],
+        ) as listing:
+            response = await client.post(
+                f"/{project.pid}/components/list-models",
+                json={"url": "https://api.example.com/v1", "secret": "sk-x"},
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(response.data["models"], ["gpt-4o-mini", "gpt-4o"])
+        self.assertIsNone(response.data["error"])
+        listing.assert_called_once()
+
+    async def test_list_models_without_a_key_reports_an_error(self):
+        project = await owned_project()
+        response = await client.post(
+            f"/{project.pid}/components/list-models",
+            json={"url": "https://api.example.com/v1"},
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(response.data["models"], [])
+        self.assertIsNotNone(response.data["error"])
 
     async def test_create_endpoint_component_stores_a_typed_secret(self):
         project = await owned_project()

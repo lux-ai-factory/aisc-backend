@@ -4,6 +4,9 @@ from typing import Any
 from pathlib import Path
 from aisc_backend.repositories import file_repository
 from aisc_backend.services.feature_derivation import derive_features
+from aisc_backend.utils.encryption import decrypt_value
+from aisc_plugin_interface import ModelListingError, list_openai_models
+from config.settings import MODEL_LISTING_SSL_VERIFY
 
 from asgiref.sync import sync_to_async
 from django.db import transaction
@@ -368,6 +371,55 @@ async def create_project_component(request, pid: uuid.UUID, data: AIComponentInS
         metadata={"projectPid": str(pid), "name": getattr(saved, "name", None),
                   "component_type": getattr(saved, "component_type", None)})
     return await component_service.component_row(saved)
+
+
+class ListModelsIn(Schema):
+    url: str
+    #: A key typed in the form (the component is not saved yet), or the name of a
+    #: stored project secret to decrypt server-side. Never both required.
+    secret: str | None = None
+    secret_key: str | None = None
+
+
+class ListModelsOut(Schema):
+    models: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
+@router.post("/{pid}/components/list-models", response=ListModelsOut)
+async def list_component_models(request, pid: uuid.UUID, data: ListModelsIn):
+    """List an OpenAI-compatible endpoint's models from a URL and a key, before
+    (or without) saving a component — the LLM form's live "refresh models".
+
+    The key is either typed in (``secret``) or named by a stored project secret
+    (``secret_key``), which is decrypted here and never returned. A blocked host
+    or a listing failure comes back as ``error`` with an empty list, so the form
+    can fall back to a free-text model field.
+    """
+    project = await project_repository.get(pid)
+    await role_or_404(request, project)
+
+    from aisc_backend.services import allowed_hosts as hosts
+
+    refusal = await hosts.guard_url(project, data.url)
+    if refusal is not None:
+        return ListModelsOut(models=[], error=refusal.get("detail") or refusal.get("error"))
+
+    api_key = (data.secret or "").strip()
+    if not api_key and data.secret_key:
+        stored = await project_config_repository.get_secret_by_key(project.pid, data.secret_key)
+        if stored is not None and stored.encrypted_value:
+            api_key = decrypt_value(stored.encrypted_value)
+    if not api_key:
+        return ListModelsOut(models=[], error="No API key provided")
+
+    try:
+        models = list_openai_models(data.url, api_key, verify_ssl=MODEL_LISTING_SSL_VERIFY)
+        return ListModelsOut(models=models, error=None)
+    except ModelListingError as exc:
+        return ListModelsOut(models=[], error=str(exc))
+    except Exception as exc:  # noqa: BLE001 - mirror the saved-component listing
+        return ListModelsOut(models=[], error=str(exc))
 
 
 @router.post("/{pid}/datasets", response=AIComponentOutSchema)
