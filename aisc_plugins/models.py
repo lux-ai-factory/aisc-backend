@@ -42,6 +42,8 @@ class PluginConfig(Base):
         "Plugin", related_name="configs", on_delete=models.CASCADE
     )
     config = models.JSONField()
+    #: When an evaluation last ran with this config.
+    last_used_at = models.DateTimeField(null=True, blank=True)
     project_configs = models.ManyToManyField(
         "aisc_backend.ProjectConfig",
         related_name="plugin_configs",

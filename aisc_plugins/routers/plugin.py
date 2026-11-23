@@ -52,6 +52,7 @@ class PluginConfigStateResponse(Schema):
     project_config_selections: list[ProjectConfigSelectionSchema] = []
     project_configs: list[ProjectConfigOptionSchema] = []
     description: str = ""
+    name: str = ""
 
 
 class PackageAvailableSchema(Schema):
@@ -327,6 +328,7 @@ async def restore_plugin_config(
 
 class UpdatePluginConfigRequest(Schema):
     config: dict
+    name: str = ""
     project_config_selections: list[ProjectConfigSelectionSchema] = []
 
 
@@ -340,7 +342,10 @@ async def update_plugin_config_state(
     if not data.config:
         raise HttpError(400, "Config is required")
 
-    plugin_config = PluginConfig(plugin=project_plugin, config=data.config)
+    plugin_config = PluginConfig(
+        plugin=project_plugin, config=data.config,
+        name=(data.name or "").strip()[:255],
+    )
     plugin_config = await plugin_config_repository.save(plugin_config)
 
     try:
@@ -366,6 +371,7 @@ async def update_plugin_config_state(
             for project_config in await project_config_repository.get_by_project(project_plugin.project.pid)
         ],
         description=plugin_obj.help_text,
+        name=plugin_config.name or "",
     )
 
     await sync_to_async(log_action)(
@@ -445,9 +451,11 @@ async def get_project_plugin_config_state(
 
     plugin_config = None
     plugin_config_id = None
+    plugin_config_name = ""
     if project_plugin.config_set():
         plugin_config = project_plugin.current_config.config
         plugin_config_id = project_plugin.current_config.id
+        plugin_config_name = project_plugin.current_config.name or ""
 
     config, schema, ui_schema = plugin_obj.on_config_change(plugin_config)
 
@@ -474,6 +482,7 @@ async def get_project_plugin_config_state(
             for project_config in await project_config_repository.get_by_project(project_plugin.project.pid)
         ],
         description=plugin_obj.help_text,
+        name=plugin_config_name,
     )
 
     return response

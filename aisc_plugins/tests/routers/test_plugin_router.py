@@ -1,3 +1,6 @@
+from types import SimpleNamespace
+import unittest.mock as mock
+
 from django.test import TestCase
 from ninja.testing import TestAsyncClient
 
@@ -78,6 +81,62 @@ class PluginRouterTestCase(TestCase):
                 package_name="demo-pkg", project=self.project, name="OtherPlugin"
             ).aexists()
         )
+
+
+class PluginConfigNameTestCase(TestCase):
+    """A plugin config can be named; the name rides on save, state and history."""
+
+    def setUp(self):
+        self.project = Project.objects.create(name="proj", status=ProjectStatus.Ready)
+        self.plugin = Plugin.objects.create(
+            name="DemoPlugin", display_name="Demo",
+            package_name="demo-pkg", version="0.1.0", project=self.project,
+        )
+
+    def _loader(self):
+        return {
+            "load_plugin": lambda *a, **k: SimpleNamespace(
+                on_config_change=lambda config: (config, {}, {}),
+                project_config_definitions=[],
+                help_text="",
+            ),
+        }
+
+    async def test_named_config_is_saved_and_returned_in_state_and_history(self):
+        with mock.patch("aisc_plugins.routers.plugin.plugin_loader", **self._loader()):
+            resp = await client.post(
+                f"/{self.plugin.pid}/config",
+                json={"config": {"a": 1}, "name": "  My config  "},
+            )
+        self.assertEqual(200, resp.status_code, resp.text)
+        # saved name is trimmed
+        self.assertEqual(resp.json()["name"], "My config")
+
+        with mock.patch("aisc_plugins.routers.plugin.plugin_loader", **self._loader()):
+            state = await client.get(f"/{self.plugin.pid}/config/state")
+        self.assertEqual(200, state.status_code, state.text)
+        self.assertEqual(state.json()["name"], "My config")
+
+        history = await client.get(f"/{self.plugin.pid}/configs")
+        self.assertEqual(200, history.status_code, history.text)
+        self.assertEqual(history.json()[0]["name"], "My config")
+        self.assertIn("last_used_at", history.json()[0])
+
+    async def test_preview_returns_empty_name(self):
+        # Preview does not persist a config, so it carries no name.
+        with mock.patch("aisc_plugins.routers.plugin.plugin_loader", **self._loader()):
+            resp = await client.post(
+                f"/{self.plugin.pid}/config/state",
+                json={"config": {"a": 1}, "name": "ignored"},
+            )
+        self.assertEqual(200, resp.status_code, resp.text)
+        self.assertEqual(resp.json()["name"], "")
+
+    async def test_get_state_without_current_config_returns_empty_name(self):
+        with mock.patch("aisc_plugins.routers.plugin.plugin_loader", **self._loader()):
+            state = await client.get(f"/{self.plugin.pid}/config/state")
+        self.assertEqual(200, state.status_code, state.text)
+        self.assertEqual(state.json()["name"], "")
 
 
 # --- version switch + update from catalogue -----------------------------------

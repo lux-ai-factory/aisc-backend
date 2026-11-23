@@ -38,11 +38,12 @@ class PluginConfigOutSchema(ModelSchema):
 
     class Meta:
         model = PluginConfig
-        fields = ["id", "config", "created_at"]
+        fields = ["id", "config", "created_at", "name", "last_used_at"]
 
 
 class PluginOutSchema(ModelSchema):
     config: dict | None = Field(None, alias="current_config.config")
+    plugin_config_id: int | None = Field(None, alias="current_config.id")
     pid: uuid.UUID
 
     class Meta:

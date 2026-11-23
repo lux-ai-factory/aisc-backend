@@ -3,6 +3,7 @@ import uuid
 
 from pathlib import Path
 from asgiref.sync import sync_to_async
+from django.utils import timezone
 from ninja import Router, Schema
 from ninja.errors import HttpError
 
@@ -47,6 +48,7 @@ ai_component_repository = BaseRepository(model=AIComponent)
 observation_repository = BaseRepository(model=Observation)
 measurement_repository = MeasurementRepository()
 metric_repository = BaseRepository(model=Metric)
+plugin_config_repository = BaseRepository(model=PluginConfig)
 evaluation_plugin_repository = EvaluationPluginRepository()
 
 
@@ -133,6 +135,10 @@ async def create_evaluation_task(request, data: CreateEvaluationRequest):
     adapters = component_service.installed_adapters()
     evaluation_plugins = []
     for plugin_to_run, plugin_config, plugin_obj in resolved:
+        # Record that this config is what the run actually used.
+        plugin_config.last_used_at = timezone.now()
+        await plugin_config_repository.save(plugin_config)
+
         run_plugin = EvaluationPlugin(
             plugin_config=plugin_config, evaluation=evaluation
         )
