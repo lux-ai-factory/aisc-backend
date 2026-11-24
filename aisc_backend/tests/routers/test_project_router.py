@@ -8,6 +8,7 @@ from aisc_plugins.models import Plugin, PluginConfig
 from aisc_backend.models.ai_system import AISystem
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_backend.routers.project import router as project_router
+from aisc_backend.routers.project import merge_datashape_edits
 from aisc_backend.repositories.project_repository import ProjectRepository
 from aisc_backend.schemas.project import ProjectInSchema, ProjectOutSchema
 
@@ -224,6 +225,59 @@ class ProjectComponentRouterTestCase(TestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual(response.data["models"], [])
         self.assertIsNotNone(response.data["error"])
+
+    async def test_datashape_merge_overlays_feature_edits(self):
+        derived = {
+            "version": 1,
+            "source_dataset_pid": "00000000-0000-0000-0000-000000000001",
+            "source_format": "csv",
+            "derived_at": "2026-01-01T00:00:00Z",
+            "row_count": 5,
+            "features": [
+                {"name": "a", "dtype": "int64", "semantic_type": "numeric", "role": "feature", "null_count": 0, "unique_count": 3},
+                {"name": "b", "dtype": "object", "semantic_type": "categorical", "role": "feature", "null_count": 0, "unique_count": 2},
+            ],
+        }
+        merged = merge_datashape_edits(derived, {"features": [
+            {"name": "a", "semantic_type": "categorical", "role": "target"},
+        ]})
+        self.assertEqual(merged["source_dataset_pid"], derived["source_dataset_pid"])
+        self.assertEqual(merged["row_count"], 5)
+        a = next(f for f in merged["features"] if f["name"] == "a")
+        b = next(f for f in merged["features"] if f["name"] == "b")
+        self.assertEqual(a["semantic_type"], "categorical")
+        self.assertEqual(a["role"], "target")
+        self.assertEqual(a["dtype"], "int64")  # a derived field the edit did not touch
+        self.assertEqual(b["semantic_type"], "categorical")  # unedited feature unchanged
+
+    async def test_create_datashape_stores_a_complete_document(self):
+        project = await owned_project()
+        system = await AISystem.objects.acreate(project=project, name="sys", description="")
+        dataset = await AIComponent.objects.acreate(
+            name="ds", component_type=AIComponentType.DATASET, system=system, project=project,
+        )
+        full = {
+            "version": 1,
+            "source_dataset_pid": str(dataset.pid),
+            "source_format": "csv",
+            "derived_at": "2026-01-01T00:00:00Z",
+            "row_count": 4,
+            "features": [
+                {"name": "a", "dtype": "int64", "semantic_type": "numeric", "role": "feature", "null_count": 0, "unique_count": 3},
+            ],
+        }
+        with patch("aisc_backend.routers.project.derive_datashape", return_value=full):
+            response = await client.post(f"/{project.pid}/components", json={
+                "name": "shape",
+                "component_type": "datashape",
+                "source_dataset_pid": str(dataset.pid),
+                "json_value": {"features": [{"name": "a", "semantic_type": "categorical"}]},
+            })
+        self.assertEqual(200, response.status_code, response.text)
+        json_value = response.data["json_value"]
+        for key in ("version", "source_dataset_pid", "source_format", "derived_at", "row_count", "features"):
+            self.assertIn(key, json_value)
+        self.assertEqual(json_value["features"][0]["semantic_type"], "categorical")
 
     async def test_create_endpoint_component_stores_a_typed_secret(self):
         project = await owned_project()

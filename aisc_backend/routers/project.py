@@ -250,6 +250,39 @@ async def derive_datashape(source_dataset: AIComponent) -> dict:
         return {}
 
 
+#: Feature fields a user may edit on a derived data shape; the rest (name, dtype,
+#: min/max/mean/std, counts) comes from the derivation.
+_DATASHAPE_EDITABLE_FIELDS = ("semantic_type", "role", "category_mapping", "categories")
+
+
+def merge_datashape_edits(derived: dict, incoming: dict) -> dict:
+    """Overlay the client's feature edits onto a derived DataShape document.
+
+    The client sends only ``features`` (its own list); the envelope
+    (``source_dataset_pid``, ``source_format``, ``derived_at``, ``row_count``,
+    ``version``) must come from the derivation so the stored document validates
+    as a ``DataShape``.
+    """
+    incoming_features = (incoming or {}).get("features")
+    if not isinstance(incoming_features, list) or not incoming_features:
+        return derived
+    edits = {
+        feature.get("name"): feature
+        for feature in incoming_features
+        if isinstance(feature, dict) and feature.get("name")
+    }
+    merged = []
+    for feature in derived.get("features", []):
+        edit = edits.get(feature.get("name"), {})
+        merged.append({
+            **feature,
+            **{key: edit[key] for key in _DATASHAPE_EDITABLE_FIELDS if key in edit},
+        })
+    result = dict(derived)
+    result["features"] = merged or derived.get("features", [])
+    return result
+
+
 def _apply_endpoint_payload(component: AIComponent, data: AIComponentInSchema) -> None:
     """Fill an endpoint component from a preset form or the advanced payload
     (ADR 0009). A field left out keeps the component's current value."""
@@ -342,8 +375,15 @@ async def create_project_component(request, pid: uuid.UUID, data: AIComponentInS
         source_dataset = await ai_component_repository.get(data.source_dataset_pid)
         if source_dataset is None or source_dataset.component_type != AIComponentType.DATASET:
             raise HttpError(400, "source_dataset must be a dataset component")
-        if data.component_type == AIComponentType.DATASHAPE and not json_value:
-            json_value = await derive_datashape(source_dataset)
+        if data.component_type == AIComponentType.DATASHAPE:
+            # A datashape is stored as a complete DataShape document: derive the
+            # envelope from the source dataset and overlay any edits the user made
+            # to the features (the client sends just `features`). A partial
+            # document fails the plugin's DataShape validation at run time.
+            derived = await derive_datashape(source_dataset)
+            if not derived:
+                raise HttpError(400, "Could not derive a data shape from the source dataset")
+            json_value = merge_datashape_edits(derived, json_value)
 
     if data.secret_key and not await project_config_repository.secret_exists(project.pid, data.secret_key):
         raise HttpError(400, "Configured API key secret does not exist in this project")
