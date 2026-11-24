@@ -73,7 +73,7 @@ class Command(BaseCommand):
         system = self._ensure_system(project)
         allowed_created = self._ensure_allowed_hosts(project)
         secret_created = self._ensure_secret(project)
-        components = self._ensure_components(project, system)
+        components_created, components_updated = self._ensure_components(project, system)
         plugins, configs = self._ensure_plugins(project)
 
         self.stdout.write("")
@@ -82,7 +82,7 @@ class Command(BaseCommand):
         self.stdout.write(f"  aisystem:      {system.name} (id={system.id})")
         self.stdout.write(f"  allowed hosts: {allowed_created} created, {len(ALLOWED_HOSTS)} requested")
         self.stdout.write(f"  secret:        {SECRET_KEY} ({'created' if secret_created else 'present'})")
-        self.stdout.write(f"  components:    {components} created")
+        self.stdout.write(f"  components:    {components_created} created, {components_updated} updated")
         self.stdout.write(f"  plugins:       {plugins} created/updated, {configs} default config(s) assigned")
         self.stdout.write(
             f"  totals:        {AIComponent.objects.filter(project=project).count()} components, "
@@ -165,7 +165,7 @@ class Command(BaseCommand):
         _get_s3_client().put_object(Bucket=bucket, Key=key, Body=content)
         return len(content)
 
-    def _ensure_components(self, project: Project, system: AISystem) -> int:
+    def _ensure_components(self, project: Project, system: AISystem) -> tuple[int, int]:
         resources = self._resources_dir()
         dataset_key = f"seed-examples/{project.pid}/commute_testing_data.csv"
         model_key = f"seed-examples/{project.pid}/commute_rf_model.onnx"
@@ -180,13 +180,24 @@ class Command(BaseCommand):
         )
 
         created = 0
+        updated = 0
 
         def ensure(name: str, **fields) -> AIComponent:
-            nonlocal created
-            component, was_created = AIComponent.objects.get_or_create(
-                project=project, system=system, name=name, defaults=fields
-            )
-            created += int(was_created)
+            nonlocal created, updated
+            component = AIComponent.objects.filter(
+                project=project, system=system, name=name
+            ).first()
+            if component is None:
+                created += 1
+                return AIComponent.objects.create(
+                    project=project, system=system, name=name, **fields
+                )
+            changed = [key for key, value in fields.items() if getattr(component, key) != value]
+            if changed:
+                for key in changed:
+                    setattr(component, key, fields[key])
+                component.save(update_fields=changed)
+                updated += 1
             return component
 
         ensure(
@@ -203,10 +214,15 @@ class Command(BaseCommand):
         ensure(
             "Mock Website",
             component_type=AIComponentType.ENDPOINT,
-            protocol="website",
-            adapter="website-chat",
+            protocol="rest",
+            adapter="rest",
             url=MOCK_URL,
-            adapter_config={"model": "website"},
+            adapter_config={
+                "path": "/website/chat",
+                "method": "POST",
+                "body_template": {"message": "{{input}}"},
+                "response_path": "reply",
+            },
             data="",
         )
         ensure(
@@ -250,7 +266,7 @@ class Command(BaseCommand):
             json_value={"value": "https://example.org/policy"},
             data="",
         )
-        return created
+        return created, updated
 
     def _ensure_plugins(self, project: Project) -> tuple[int, int]:
         loaded = plugin_loader.load_package(EXAMPLE_PACKAGE, EXAMPLE_VERSION)
