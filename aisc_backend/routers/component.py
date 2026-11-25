@@ -18,7 +18,8 @@ from aisc_backend.schemas.ai_system import AIComponentInSchema, AIComponentOutSc
 from aisc_backend.services import component_secrets as secrets
 from aisc_backend.services import components as component_service
 from aisc_backend.utils.encryption import decrypt_value
-from aisc_plugin_interface import list_openai_models, ModelListingError
+from aisc_plugin_interface import ModelListingError
+from aisc_plugin_interface.adapters import Secret
 from config.settings import MODEL_LISTING_SSL_VERIFY
 
 router = Router(tags=["component"])
@@ -189,32 +190,41 @@ async def upload_component_file(request, component_pid: uuid.UUID, file: File[Up
 
 @router.get("/{component_pid}/models", response=dict)
 async def get_component_models(request, component_pid: uuid.UUID):
-    """List the models exposed by an OpenAI-compatible endpoint component.
+    """List the models the component's endpoint adapter exposes.
 
-    The API key is decrypted server-side and never sent to the client. On
-    failure, returns an empty list plus an error message so the UI can fall
-    back to a free-text model input.
+    The adapter resolves them (ADR 0009): a standard adapter discovers them from
+    the target; a custom adapter declares them in code (its static ``models``), so
+    a bespoke endpoint lists without a call out and without a key. When a key is
+    needed it is decrypted server-side and never sent to the client. On failure,
+    returns an empty list plus an error message so the UI can fall back to a
+    free-text model input.
     """
     component = await _authorized_component(request, component_pid)
-    if not component.is_endpoint or component.protocol != "openai-chat":
-        raise HttpError(400, "Model listing is only available for OpenAI-compatible components")
-    endpoint_url = component.url
-    secret_key = component.secret_key
-
-    if not endpoint_url:
+    if not component.is_endpoint:
+        raise HttpError(400, "Model listing is only available for endpoint components")
+    if not component.url:
         raise HttpError(400, "The component has no endpoint URL configured")
-    if not secret_key:
+
+    cls = component_service.resolve_endpoint_adapter(component.adapter, component.protocol)
+    if cls is None:
+        raise HttpError(400, "No adapter is available for this component")
+    adapter = cls(component.adapter_config or None)
+
+    secret = Secret()
+    if component.secret_key:
+        stored = await project_config_repository.get_secret_by_key(
+            component.project.pid, component.secret_key
+        )
+        if stored is not None and stored.encrypted_value:
+            secret = Secret(key=decrypt_value(stored.encrypted_value))
+    # A static-model adapter needs no key; one that discovers models does.
+    if not adapter.models and not secret.key:
         raise HttpError(400, "The component has no API key secret configured")
 
-    secret = await project_config_repository.get_secret_by_key(component.project.pid, secret_key)
-    if secret is None or not secret.encrypted_value:
-        raise HttpError(400, "Configured API key secret not found")
-
     try:
-        api_key = decrypt_value(secret.encrypted_value)
-        models = list_openai_models(
-            endpoint_url,
-            api_key,
+        models = adapter.list_models(
+            component_service.target_of(component),
+            secret,
             verify_ssl=MODEL_LISTING_SSL_VERIFY,
         )
         return {"models": models, "error": None}

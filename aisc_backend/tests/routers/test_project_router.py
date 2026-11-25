@@ -11,6 +11,20 @@ from aisc_backend.routers.project import router as project_router
 from aisc_backend.routers.project import merge_datashape_edits
 from aisc_backend.repositories.project_repository import ProjectRepository
 from aisc_backend.schemas.project import ProjectInSchema, ProjectOutSchema
+from aisc_plugin_interface.adapters import EndpointAdapter
+from aisc_plugin_interface.adapters.base import EmptyConfig
+
+
+class StaticEndpointAdapter(EndpointAdapter):
+    """A bespoke adapter that declares its models in code (ADR 0009)."""
+
+    id = "static-test"
+    label = "Static test"
+    speaks = "static"
+    serves = ("openai-chat",)
+    Config = EmptyConfig
+    models = ("alpha", "beta")
+
 
 project_repository = ProjectRepository()
 
@@ -222,6 +236,36 @@ class ProjectComponentRouterTestCase(TestCase):
             f"/{project.pid}/components/list-models",
             json={"url": "https://api.example.com/v1"},
         )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(response.data["models"], [])
+        self.assertIsNotNone(response.data["error"])
+
+    async def test_list_models_from_a_static_adapter_needs_no_key(self):
+        # A custom adapter declares its models in code; the form gets them back
+        # with no key and no call out (ADR 0009).
+        project = await owned_project()
+        with patch(
+            "aisc_backend.services.components.installed_adapters",
+            return_value=[StaticEndpointAdapter],
+        ):
+            response = await client.post(
+                f"/{project.pid}/components/list-models",
+                json={"url": "https://bespoke.example.com", "adapter": "static-test"},
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(response.data["models"], ["alpha", "beta"])
+        self.assertIsNone(response.data["error"])
+
+    async def test_list_models_with_an_unknown_adapter_reports_an_error(self):
+        project = await owned_project()
+        with patch(
+            "aisc_backend.services.components.installed_adapters",
+            return_value=[],
+        ):
+            response = await client.post(
+                f"/{project.pid}/components/list-models",
+                json={"url": "https://bespoke.example.com", "adapter": "nope"},
+            )
         self.assertEqual(200, response.status_code)
         self.assertEqual(response.data["models"], [])
         self.assertIsNotNone(response.data["error"])

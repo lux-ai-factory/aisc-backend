@@ -75,6 +75,24 @@ def adapter_class(adapter_id: str) -> type[EndpointAdapter] | None:
     return None
 
 
+def resolve_endpoint_adapter(
+    adapter_id: str | None = None, protocol: str | None = None
+) -> type[EndpointAdapter] | None:
+    """The endpoint adapter class for an id, or the default for a protocol.
+
+    Resolved from :func:`installed_adapters` (the standard library plus every
+    discovered package, ADR 0009 D-19), so a component with no explicit
+    ``adapter`` still lists models through its protocol's adapter. The caller
+    instantiates the class with the component's config.
+    """
+    classes = [a for a in installed_adapters() if issubclass(a, EndpointAdapter)]
+    if adapter_id:
+        return next((a for a in classes if getattr(a, "id", "") == adapter_id), None)
+    if protocol:
+        return next((a for a in classes if getattr(a, "speaks", "") == protocol), None)
+    return None
+
+
 def validate_config(adapter_id: str, config: dict | None) -> dict:
     """Validate a component's adapter config with the adapter's pydantic ``Config``.
 

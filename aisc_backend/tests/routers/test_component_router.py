@@ -9,9 +9,22 @@ from aisc_backend.models.ai_system import AISystem
 from aisc_backend.models.project import Project, ProjectStatus
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_backend.routers.component import router
+from aisc_plugin_interface.adapters import EndpointAdapter
+from aisc_plugin_interface.adapters.base import EmptyConfig
 
 
 client = TestAsyncClient(router)
+
+
+class StaticEndpointAdapter(EndpointAdapter):
+    """A bespoke adapter that declares its models in code (ADR 0009)."""
+
+    id = "static-test"
+    label = "Static test"
+    speaks = "static"
+    serves = ("openai-chat",)
+    Config = EmptyConfig
+    models = ("alpha", "beta")
 
 
 class ComponentRouterTestCase(TestCase):
@@ -94,7 +107,48 @@ class ComponentRouterTestCase(TestCase):
             url="http://example.com", secret_key="k",
         )
         with (
-            patch("aisc_backend.routers.component.list_openai_models", return_value=["gpt-4o"]),
+            patch(
+                "aisc_plugin_interface.model_listing.list_openai_models",
+                return_value=["gpt-4o"],
+            ),
+            patch("aisc_backend.routers.component.decrypt_value", return_value="sk-test"),
+        ):
+            res = await client.get(f"/{comp.pid}/models")
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["models"], ["gpt-4o"])
+
+    async def test_models_from_a_static_adapter_needs_no_secret(self):
+        # A custom adapter declares its models in code: the endpoint lists them
+        # without a key and without calling out (ADR 0009).
+        comp = await self._component(
+            AIComponentType.ENDPOINT, protocol="static", adapter="static-test",
+            url="http://example.com",
+        )
+        with patch(
+            "aisc_backend.services.components.installed_adapters",
+            return_value=[StaticEndpointAdapter],
+        ):
+            res = await client.get(f"/{comp.pid}/models")
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["models"], ["alpha", "beta"])
+        self.assertIsNone(res.json()["error"])
+
+    async def test_models_falls_back_to_the_protocol_default_adapter(self):
+        # No explicit adapter: the protocol's adapter is resolved (openai-chat ->
+        # openai), so an old component still lists models.
+        await ProjectConfig.objects.acreate(
+            project=self.project, name="Key", key="k",
+            category=ProjectConfigCategory.SECRETS, encrypted_value="cipher",
+        )
+        comp = await self._component(
+            AIComponentType.ENDPOINT, protocol="openai-chat", adapter="",
+            url="http://example.com", secret_key="k",
+        )
+        with (
+            patch(
+                "aisc_plugin_interface.model_listing.list_openai_models",
+                return_value=["gpt-4o"],
+            ),
             patch("aisc_backend.routers.component.decrypt_value", return_value="sk-test"),
         ):
             res = await client.get(f"/{comp.pid}/models")

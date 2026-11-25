@@ -6,6 +6,7 @@ from aisc_backend.repositories import file_repository
 from aisc_backend.services.feature_derivation import derive_features
 from aisc_backend.utils.encryption import decrypt_value
 from aisc_plugin_interface import ModelListingError, list_openai_models
+from aisc_plugin_interface.adapters import Secret
 from config.settings import MODEL_LISTING_SSL_VERIFY
 
 from asgiref.sync import sync_to_async
@@ -419,6 +420,10 @@ class ListModelsIn(Schema):
     #: stored project secret to decrypt server-side. Never both required.
     secret: str | None = None
     secret_key: str | None = None
+    #: An optional endpoint adapter (ADR 0009). When given, the adapter resolves
+    #: the models; a static-model adapter needs no key.
+    adapter: str | None = None
+    adapter_config: dict | None = None
 
 
 class ListModelsOut(Schema):
@@ -428,13 +433,17 @@ class ListModelsOut(Schema):
 
 @router.post("/{pid}/components/list-models", response=ListModelsOut)
 async def list_component_models(request, pid: uuid.UUID, data: ListModelsIn):
-    """List an OpenAI-compatible endpoint's models from a URL and a key, before
-    (or without) saving a component — the LLM form's live "refresh models".
+    """List an endpoint's models from a URL and a key, before (or without) saving
+    a component — the LLM form's live "refresh models".
 
     The key is either typed in (``secret``) or named by a stored project secret
-    (``secret_key``), which is decrypted here and never returned. A blocked host
-    or a listing failure comes back as ``error`` with an empty list, so the form
-    can fall back to a free-text model field.
+    (``secret_key``), which is decrypted here and never returned. With an
+    ``adapter`` given (ADR 0009) the adapter resolves the models: a standard
+    adapter discovers them from the target; a custom adapter declares them in
+    code, so a static-model bespoke adapter needs no key. Without an adapter the
+    OpenAI ``/v1/models`` listing is used. A blocked host or a listing failure
+    comes back as ``error`` with an empty list, so the form can fall back to a
+    free-text model field.
     """
     project = await project_repository.get(pid)
     await role_or_404(request, project)
@@ -450,6 +459,26 @@ async def list_component_models(request, pid: uuid.UUID, data: ListModelsIn):
         stored = await project_config_repository.get_secret_by_key(project.pid, data.secret_key)
         if stored is not None and stored.encrypted_value:
             api_key = decrypt_value(stored.encrypted_value)
+
+    if data.adapter:
+        cls = component_service.resolve_endpoint_adapter(data.adapter)
+        if cls is None:
+            return ListModelsOut(models=[], error=f"Unknown adapter {data.adapter!r}")
+        adapter = cls(data.adapter_config or None)
+        if not adapter.models and not api_key:
+            return ListModelsOut(models=[], error="No API key provided")
+        try:
+            models = adapter.list_models(
+                component_service.Target(data.url, getattr(cls, "speaks", "")),
+                Secret(key=api_key or None),
+                verify_ssl=MODEL_LISTING_SSL_VERIFY,
+            )
+            return ListModelsOut(models=models, error=None)
+        except ModelListingError as exc:
+            return ListModelsOut(models=[], error=str(exc))
+        except Exception as exc:  # noqa: BLE001 - mirror the saved-component listing
+            return ListModelsOut(models=[], error=str(exc))
+
     if not api_key:
         return ListModelsOut(models=[], error="No API key provided")
 
