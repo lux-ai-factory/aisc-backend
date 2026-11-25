@@ -47,6 +47,14 @@ EXAMPLE_VERSION = "0.3.0"
 MOCK_URL = "http://mock-targets:8090"
 #: The mock service exposes OpenAI under /v1 (GET /v1/models, POST /v1/chat/completions).
 MOCK_OPENAI_URL = f"{MOCK_URL}/v1"
+#: Real, public ONNX models, so the reference (Hugging Face / download URL) adapters
+#: can be exercised against a live target.
+MNIST_ONNX_URL = (
+    "https://github.com/onnx/models/raw/main/validated/vision/"
+    "classification/mnist/model/mnist-12.onnx"
+)
+HF_ONNX_REPO = "Xenova/all-MiniLM-L6-v2"
+HF_ONNX_FILE = "onnx/model.onnx"
 ALLOWED_HOSTS = ("mock-targets", "mock-targets:8090")
 SECRET_NAME = "Mock API key"
 SECRET_KEY = "mock_api_key"
@@ -245,12 +253,26 @@ class Command(BaseCommand):
             storage_container=StorageContainer.Datasets,
         )
         ensure(
-            "Bike model",
+            "ONNX model (local)",
             component_type=AIComponentType.MODEL,
             format="onnx",
             data=model_key,
             file_size=model_size,
             storage_container=StorageContainer.Models,
+        )
+        ensure(
+            "ONNX model (URL)",
+            component_type=AIComponentType.MODEL,
+            format="url",
+            data="",
+            json_value={"url": MNIST_ONNX_URL},
+        )
+        ensure(
+            "ONNX model (HF)",
+            component_type=AIComponentType.MODEL,
+            format="hf",
+            data="",
+            json_value={"repo_id": HF_ONNX_REPO, "filename": HF_ONNX_FILE},
         )
         derived = derive_features(
             (resources / "commute_testing_data.csv").read_bytes(), "csv", str(dataset.pid)
