@@ -9,7 +9,7 @@ from django.test import SimpleTestCase
 from aisc_backend.models.ai_system import AIComponent, AIComponentType
 from aisc_backend.services import components as component_service
 from aisc_plugin_interface.models.evaluation_input import InputDefinition, InputType
-from aisc_plugin_interface.adapters import BUILTIN_ADAPTERS
+from aisc_plugin_interface.adapters import BUILTIN_ADAPTERS, DataAdapter
 
 
 def _component(**fields):
@@ -81,6 +81,73 @@ class SlotFitTestCase(SimpleTestCase):
             _slot("s", ["records"], role="input"), component, list(BUILTIN_ADAPTERS)
         )
         self.assertFalse(fits)
+
+
+class _HfOnnxAdapter(DataAdapter):
+    """A plugin-shipped reference adapter: reads a Hugging Face descriptor and
+    produces an ONNX session (the ONNX example's ``hf-onnx``, ADR 0009)."""
+
+    id = "hf-onnx"
+    label = "Hugging Face ONNX"
+    version = "1"
+    reads = ("hf",)
+    produces = ("onnx-session",)
+
+    def load(self, source, produce):
+        return source
+
+
+class _UrlOnnxAdapter(DataAdapter):
+    id = "download-onnx"
+    label = "Download ONNX"
+    version = "1"
+    reads = ("url",)
+    produces = ("onnx-session",)
+
+    def load(self, source, produce):
+        return source
+
+
+class ReferenceAdapterTestCase(SimpleTestCase):
+    def test_a_reference_hf_model_fits_an_onnx_slot(self):
+        # A reference model carries format="hf" (not a file suffix); the
+        # plugin-shipped hf-onnx adapter produces onnx-session, which the slot
+        # accepts, so compat.data_fits selects it (ADR 0009).
+        component = _component(
+            component_type=AIComponentType.MODEL, format="hf",
+            data="", json_value={"repo_id": "acme/onnx"},
+        )
+        adapters = [*BUILTIN_ADAPTERS, _HfOnnxAdapter, _UrlOnnxAdapter]
+        fits, ids = component_service.slot_fit(
+            _slot("s", ["onnx-session"]), component, adapters
+        )
+        self.assertTrue(fits)
+        self.assertEqual(ids, ["hf-onnx"])
+
+    def test_a_reference_url_model_fits_an_onnx_slot(self):
+        component = _component(
+            component_type=AIComponentType.MODEL, format="url",
+            data="", json_value={"url": "https://example.test/model.onnx"},
+        )
+        adapters = [*BUILTIN_ADAPTERS, _HfOnnxAdapter, _UrlOnnxAdapter]
+        fits, ids = component_service.slot_fit(
+            _slot("s", ["onnx-session"]), component, adapters
+        )
+        self.assertTrue(fits)
+        self.assertEqual(ids, ["download-onnx"])
+
+    def test_resolve_input_adapter_picks_the_reference_adapter(self):
+        component = _component(
+            component_type=AIComponentType.MODEL, format="hf",
+            data="", json_value={"repo_id": "acme/onnx"},
+        )
+        adapters = [*BUILTIN_ADAPTERS, _HfOnnxAdapter, _UrlOnnxAdapter]
+        adapter, version, config = component_service.resolve_input_adapter(
+            _slot("s", ["onnx-session"]), component, None, None, adapters
+        )
+        self.assertEqual(adapter, "hf-onnx")
+        self.assertEqual(version, "1")
+        self.assertEqual(config, {})
 
 
 class ResolveInputAdapterTestCase(SimpleTestCase):

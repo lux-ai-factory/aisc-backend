@@ -44,6 +44,9 @@ class AIComponentInSchema(Schema):
     component_type: str | None = None
     source_dataset_pid: uuid.UUID | None = None
     json_value: dict | None = None
+    #: A reference model/dataset declares its source format (``"hf"``/``"url"``);
+    #: a file-backed one gets its format from the uploaded file's suffix.
+    format: str | None = None
 
     # endpoint components
     url: str | None = None

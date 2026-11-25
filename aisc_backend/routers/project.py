@@ -404,6 +404,8 @@ async def create_project_component(request, pid: uuid.UUID, data: AIComponentInS
         ),
     )
     _apply_endpoint_payload(component, data)
+    if data.format is not None:
+        component.format = data.format
     saved = await ai_component_repository.save(component)
     await _store_component_secret(saved, data)
     await sync_to_async(log_action)(

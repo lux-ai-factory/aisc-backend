@@ -84,6 +84,8 @@ async def update_component(request, component_pid: uuid.UUID, data: AIComponentI
         component.description = data.description
     if data.json_value is not None:
         component.json_value = data.json_value
+    if data.format is not None:
+        component.format = data.format
     if data.source_dataset_pid:
         source = await ai_component_repository.get(data.source_dataset_pid)
         if source is None or source.component_type != AIComponentType.DATASET:

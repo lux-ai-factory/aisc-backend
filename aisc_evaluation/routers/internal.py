@@ -66,6 +66,10 @@ class EvaluationPluginInputSchema(Schema):
     name: str
     component_type: str
     data: str
+    #: A reference model/dataset's source format (``"hf"``/``"url"``); empty for a
+    #: file-backed input. The worker resolves the adapter at dispatch, but the
+    #: format describes the reference's shape to the run.
+    format: str = ""
     json_value: dict[str, Any] = Field(default_factory=dict)
     value: dict[str, Any] = Field(default_factory=dict)
     #: The chosen adapter (a registry id) and its config, for data and endpoint
@@ -166,6 +170,7 @@ async def get_evaluation_inputs(request, evaluation_pid: uuid.UUID):
                 name=inp.name,
                 component_type=component.component_type,
                 data=component.data,
+                format=component.format or "",
                 json_value=component.json_value,
                 value=inp.value,
                 adapter=inp.adapter or "",

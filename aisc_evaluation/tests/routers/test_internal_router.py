@@ -169,6 +169,30 @@ class InternalEvaluationInputsTestCase(TestCase):
         self.assertIn("postgres", entry["stack_hosts"])
         self.assertIn("config_hash", entry)
 
+    async def test_a_reference_model_surfaces_format_and_json_value(self):
+        model = await AIComponent.objects.acreate(
+            name="onnx", description="", data="",
+            component_type=AIComponentType.MODEL, system=self.system,
+            format="hf", json_value={"repo_id": "acme/onnx", "filename": "m.onnx"},
+        )
+        await EvaluationInput.objects.acreate(
+            evaluation_plugin=self.evaluation_plugin, name="model",
+            component=model, value={},
+            adapter="hf-onnx", adapter_version="1", adapter_config={},
+        )
+        with patch.dict(os.environ, {"INTERNAL_API_KEY": INTERNAL_SECRET}):
+            response = await client.get(
+                f"/evaluations/{self.evaluation.pid}/inputs",
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+            )
+        self.assertEqual(200, response.status_code)
+        entries = {e["name"]: e for e in response.data[str(self.evaluation_plugin.pid)]}
+        entry = entries["model"]
+        self.assertEqual(entry["component_type"], "model")
+        self.assertEqual(entry["data"], "")
+        self.assertEqual(entry["format"], "hf")
+        self.assertEqual(entry["json_value"], {"repo_id": "acme/onnx", "filename": "m.onnx"})
+
     async def test_provenance_merges_into_the_input(self):
         with patch.dict(os.environ, {"INTERNAL_API_KEY": INTERNAL_SECRET}):
             response = await client.post(
