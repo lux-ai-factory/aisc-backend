@@ -45,6 +45,8 @@ from config.settings import PLUGIN_PATH
 EXAMPLE_PACKAGE = "aisc-plugin-example"
 EXAMPLE_VERSION = "0.3.0"
 MOCK_URL = "http://mock-targets:8090"
+#: The mock service exposes OpenAI under /v1 (GET /v1/models, POST /v1/chat/completions).
+MOCK_OPENAI_URL = f"{MOCK_URL}/v1"
 ALLOWED_HOSTS = ("mock-targets", "mock-targets:8090")
 SECRET_NAME = "Mock API key"
 SECRET_KEY = "mock_api_key"
@@ -206,7 +208,7 @@ class Command(BaseCommand):
             preset="llm",
             protocol="openai-chat",
             adapter="openai",
-            url=MOCK_URL,
+            url=MOCK_OPENAI_URL,
             secret_key=SECRET_KEY,
             adapter_config={"model": "mock-gpt"},
             data="",
