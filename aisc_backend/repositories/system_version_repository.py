@@ -4,11 +4,13 @@ Each project's card versions are the rows of
 `project.system` in the project's own database, so the latest is the highest
 number among the saved ones (`project.saved_system`, which leaves out a version
 withdrawn because its card was never saved), read on the database the evaluation
-is written to.
+is written to. The read takes the card lock shared first, so it never reads
+while qualification is storing a card.
 """
 import logging
 import uuid
 
+from aisc_identity import card_lock
 from django.db import DEFAULT_DB_ALIAS, DatabaseError, connections, transaction
 
 from aisc_backend import projectdb
@@ -38,6 +40,7 @@ def latest_system_pid_sync(platform_project_id: uuid.UUID | None, using: str | N
                 cursor.execute("SELECT to_regclass('project.saved_system') IS NOT NULL")
                 if not cursor.fetchone()[0]:
                     return None
+                card_lock.shared(connection.connection)
                 cursor.execute(LATEST)
                 row = cursor.fetchone()
     except DatabaseError:
