@@ -43,7 +43,7 @@ from aisc_plugins.routers.plugin import plugin_loader
 from config.settings import PLUGIN_PATH
 
 EXAMPLE_PACKAGE = "aisc-plugin-example"
-EXAMPLE_VERSION = "0.3.0"
+EXAMPLE_VERSION = "0.3.1"
 MOCK_URL = "http://mock-targets:8090"
 #: The mock service exposes OpenAI under /v1 (GET /v1/models, POST /v1/chat/completions).
 MOCK_OPENAI_URL = f"{MOCK_URL}/v1"
