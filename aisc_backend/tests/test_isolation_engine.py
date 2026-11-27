@@ -82,6 +82,7 @@ STORED_OBJECTS = ("aisc_backend", "0037_stored_objects")
 RUNS_ENDED = ("aisc_backend", "0038_runs_finished_before")
 CONVERSATION_ARTIFACTS = ("aisc_backend", "0039_artifact_holds_conversation")
 DIMENSIONS_REFERENCED = ("aisc_backend", "0040_measurement_dimensions_referenced")
+CARD_REVISION = ("aisc_backend", "0041_evaluation_card_revision")
 
 #: These stay byte for byte as they are (their core blocks are already
 #: guarded by to_regclass). Hash taken on feat/deployment-modes at 7c47c57 (an
@@ -138,10 +139,11 @@ class TheNewMigration(SimpleTestCase):
             with self.subTest(migration=name):
                 self.assertEqual(hashlib.sha256((MIGRATIONS / name).read_bytes()).hexdigest(), digest)
 
-    def test_the_leaf_is_0040_and_the_chain_goes_back_to_0021(self):
-        """The same leaf as test_one_system_per_project.py (test_0040_is_the_leaf)."""
+    def test_the_leaf_is_0041_and_the_chain_goes_back_to_0021(self):
+        """The same leaf as test_one_system_per_project.py (test_0041_is_the_leaf)."""
         loader = MigrationLoader(None, ignore_no_migrations=True)
-        self.assertEqual(loader.graph.leaf_nodes("aisc_backend"), [DIMENSIONS_REFERENCED])
+        self.assertEqual(loader.graph.leaf_nodes("aisc_backend"), [CARD_REVISION])
+        self.assertEqual({p.key for p in loader.graph.node_map[CARD_REVISION].parents}, {DIMENSIONS_REFERENCED})
         self.assertEqual({p.key for p in loader.graph.node_map[DIMENSIONS_REFERENCED].parents}, {CONVERSATION_ARTIFACTS})
         self.assertEqual({p.key for p in loader.graph.node_map[CONVERSATION_ARTIFACTS].parents}, {RUNS_ENDED})
         self.assertEqual({p.key for p in loader.graph.node_map[RUNS_ENDED].parents}, {STORED_OBJECTS})

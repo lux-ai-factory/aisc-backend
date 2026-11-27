@@ -140,6 +140,7 @@ def _seed(pid: str, label: str) -> dict:
             "evaluation_plugin_pid": str(run.pid), "evaluation_input_pid": str(evaluation_input.pid),
             "task": str(evaluation.task),
             "system_id": str(evaluation.system_id) if evaluation.system_id else None,
+            "card_revision": getattr(evaluation, "card_revision", None),
         }
     finally:
         projectdb.admitted.reset(token)
@@ -165,6 +166,8 @@ def _build() -> dict:
             versions[pid] = [conn.execute(
                 "INSERT INTO project.system (number, name) VALUES (%s, %s) RETURNING pid::text",
                 (n, f"card v{n}")).fetchone()[0] for n in numbers]
+            # A's latest card was corrected once: its runs are stamped with revision 2
+            conn.execute("UPDATE project.system SET card_revision = 2 WHERE number = 2")
     migrated = _migrate_projects()
     if migrated.returncode != 0:
         raise AssertionError(f"manage.py migrate_projects exited {migrated.returncode}: "
@@ -533,7 +536,8 @@ class WhatTheLiveShapePredates(unittest.TestCase):
                                            "0030_settings_are_kept", "0031_component_file_hash",
                                            "0032_measures_recorded_once", "0033_evaluation_launch_key",
                                            "0034_plugin_manifest_and_pins", "0035_run_code_identity",
-                                           "0036_run_purge", "0039_artifact_holds_conversation"})
+                                           "0036_run_purge", "0039_artifact_holds_conversation",
+                                           "0041_evaluation_card_revision"})
         for migration in migrations:
             with self.subTest(migration=migration):
                 self.assertTrue((BACKEND / "aisc_backend" / "migrations" / f"{migration}.py").is_file())
@@ -556,6 +560,10 @@ class TheOrmStaysInItsDatabase(PostgresCase):
         self.assertEqual(self.w["A"]["system_id"], self.w["versions"][self.w["A"]["platform"]][-1],
                          "A's evaluation carries A's latest card version (number 2)")
         self.assertEqual(self.w["B"]["system_id"], self.w["versions"][self.w["B"]["platform"]][-1])
+
+    def test_a_new_evaluation_is_stamped_with_the_card_revision_of_that_version(self):
+        self.assertEqual(self.w["A"]["card_revision"], 2, "A's latest card version was corrected once")
+        self.assertEqual(self.w["B"]["card_revision"], 1)
 
     def test_metrics_are_rows_of_each_project(self):
         for key in ("A", "B"):

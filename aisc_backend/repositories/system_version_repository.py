@@ -17,10 +17,20 @@ from aisc_backend import projectdb
 
 logger = logging.getLogger(__name__)
 LATEST = "SELECT pid FROM project.saved_system ORDER BY number DESC LIMIT 1"
+#: the latest version with the revision its card is at: the card state a run is stamped with
+LATEST_STATE = "SELECT pid, card_revision FROM project.saved_system ORDER BY number DESC LIMIT 1"
 
 
 def latest_system_pid_sync(platform_project_id: uuid.UUID | None, using: str | None = None) -> uuid.UUID | None:
-    """The pid of the project's highest-numbered card version, or None.
+    """The pid of the project's highest-numbered card version, or None (latest_card_state_sync)."""
+    state = latest_card_state_sync(platform_project_id, using=using, query=LATEST)
+    return state[0] if state else None
+
+
+def latest_card_state_sync(platform_project_id: uuid.UUID | None, using: str | None = None,
+                           query: str = LATEST_STATE) -> tuple[uuid.UUID, int | None] | None:
+    """The project's card state: the pid of its highest-numbered card version and the revision its card is at
+    (None with LATEST, which reads only the pid); None when there is none.
 
     `using` is the database alias to read (the one the evaluation is saved to);
     by default the admitted project's. None when the engine project is not
@@ -41,10 +51,12 @@ def latest_system_pid_sync(platform_project_id: uuid.UUID | None, using: str | N
                 if not cursor.fetchone()[0]:
                     return None
                 card_lock.shared(connection.connection)
-                cursor.execute(LATEST)
+                cursor.execute(query)
                 row = cursor.fetchone()
     except DatabaseError:
         logger.warning("could not read the latest system version of %s",
                        platform_project_id, exc_info=True)
         return None
-    return uuid.UUID(str(row[0])) if row else None
+    if not row:
+        return None
+    return uuid.UUID(str(row[0])), (int(row[1]) if len(row) > 1 and row[1] is not None else None)

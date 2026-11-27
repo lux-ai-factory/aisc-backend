@@ -85,6 +85,7 @@ class UpstreamTableNames(TestCase):
             "0038_runs_finished_before",
             "0039_artifact_holds_conversation",
             "0040_measurement_dimensions_referenced",
+            "0041_evaluation_card_revision",
         ])
 
 

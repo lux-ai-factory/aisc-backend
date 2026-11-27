@@ -30,6 +30,9 @@ class Evaluation(CreatedAtModel):
     # measurement never references a model: what is run, and what is reported
     # on, is an evaluation. Null when the system was never named on the platform.
     system_id = models.UUIDField(null=True, blank=True, db_index=True)
+    # The revision of that version's card when the run was launched: a correction changes it and keeps the
+    # version. Null on runs launched before it was recorded (never backfilled), or when system_id is.
+    card_revision = models.IntegerField(null=True, blank=True, default=None)
 
     # The key the page sent with the launch (its Idempotency-Key): the same launch sent again (a double click, a
     # retried request) answers with this run instead of making a second one. Null for a launch sent without one.

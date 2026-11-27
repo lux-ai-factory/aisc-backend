@@ -8,7 +8,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
 
 UPSTREAM_LAST = ("aisc_backend", "0014_ai_system_and_project_config_squashed")
-OUR_LAST = ("aisc_backend", "0040_measurement_dimensions_referenced")
+OUR_LAST = ("aisc_backend", "0041_evaluation_card_revision")
 
 
 class OneHistory(TransactionTestCase):
