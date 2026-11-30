@@ -1071,6 +1071,28 @@ class DashboardValidationTest(TestCase):
         self.assertEqual(body["layouts"], payload["layouts"])
         self.assertEqual(body["revision"], 1)
 
+    async def test_pinned_y_axis_bounds_survive_a_save(self):
+        """Line/bars charts persist their bumped yMin/yMax; an untouched widget
+        omits them instead of saving nulls."""
+        project = await _project()
+        payload = {
+            "revision": 0,
+            "widgets": [
+                {"key": "w1", "kind": "chart", "chartType": "line",
+                 "metrics": ["acc"], "yMin": 0.0, "yMax": 1.5},
+                {"key": "w2", "kind": "chart", "chartType": "bars", "metrics": ["acc"]},
+            ],
+            "layouts": {},
+        }
+        resp = await self._save(project, payload)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        widgets = resp.json()["widgets"]
+        self.assertEqual(widgets[0]["yMin"], 0.0)
+        self.assertEqual(widgets[0]["yMax"], 1.5)
+        # an untouched widget omits the bounds instead of saving nulls
+        self.assertNotIn("yMin", widgets[1])
+        self.assertNotIn("yMax", widgets[1])
+
     async def test_malformed_widgets_and_geometry_fail_validation(self):
         project = await _project()
         base_widgets = [{"key": "w1", "kind": "chart", "chartType": "line"}]

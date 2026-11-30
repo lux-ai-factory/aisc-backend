@@ -54,6 +54,8 @@ class DashboardWidgetIn(Schema):
     facetDim: str = ""
     labelOverrides: dict[str, str] = {}
     labelOrder: list[str] = []
+    yMin: float | None = None
+    yMax: float | None = None
     text: str = ""
 
     @field_validator("kind")
