@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from asgiref.sync import sync_to_async
@@ -42,6 +43,33 @@ ai_component_repository = AIComponentRepository()
 project_config_repository = ProjectConfigRepository()
 plugin_config_repository = BaseRepository(model=PluginConfig)
 
+logger = logging.getLogger(__name__)
+
+
+def _load_plugin(package_name: str, name: str, version: str):
+    """Load a plugin implementation, tolerating a version no longer installed.
+
+    A plugin's package can be updated in place (a newer version installed) while a
+    row still pins the older one. Loading by that pin raises, and every page that
+    reads the row — feature flags, config state, input definitions, results —
+    would 500, wedging the UI. Fall back to the newest available version and say so.
+    """
+    try:
+        return plugin_loader.load_plugin(package_name, name, version)
+    except KeyError:
+        available = plugin_loader.list_packages(refresh=True).get(package_name) or {}
+        newest = str(max(available.keys(), key=parse_version)) if available else ""
+        if not newest or newest == version:
+            raise HttpError(
+                409,
+                f"Plugin '{package_name}' version '{version}' is no longer installed",
+            ) from None
+        logger.warning(
+            "Plugin %s::%s version %s is not installed; using the newest (%s)",
+            package_name, name, version, newest,
+        )
+        return plugin_loader.load_plugin(package_name, name, newest)
+
 
 class PluginConfigStateResponse(Schema):
     plugin_config_id: int | None
@@ -80,7 +108,7 @@ async def get_plugins(request):
 @router.get("/{plugin_pid}/feature_flags", response=dict)
 async def get_plugin_feature_flags(request, plugin_pid: uuid.UUID):
     plugin = await plugin_repository.get(plugin_pid)
-    plugin_obj = plugin_loader.load_plugin(plugin.package_name, plugin.name, plugin.version)
+    plugin_obj = _load_plugin(plugin.package_name, plugin.name, plugin.version)
 
     return plugin_obj.feature_flags.model_dump()
 
@@ -88,7 +116,7 @@ async def get_plugin_feature_flags(request, plugin_pid: uuid.UUID):
 @router.get("/{plugin_pid}/display_icon", response=str)
 async def get_plugin_display_icon(request, plugin_pid: uuid.UUID):
     plugin = await plugin_repository.get(plugin_pid)
-    plugin_obj = plugin_loader.load_plugin(plugin.package_name, plugin.name, plugin.version)
+    plugin_obj = _load_plugin(plugin.package_name, plugin.name, plugin.version)
 
     return plugin_obj.display_icon
 
@@ -96,7 +124,7 @@ async def get_plugin_display_icon(request, plugin_pid: uuid.UUID):
 @router.get("/{plugin_pid}/input_definitions", response=list[InputDefinition])
 async def get_plugin_input_definitions(request, plugin_pid: uuid.UUID):
     plugin = await plugin_repository.get(plugin_pid)
-    plugin_obj = plugin_loader.load_plugin(plugin.package_name, plugin.name, plugin.version)
+    plugin_obj = _load_plugin(plugin.package_name, plugin.name, plugin.version)
     input_definitions: list[InputDefinition] = plugin_obj.input_definitions
 
     return input_definitions
@@ -134,7 +162,7 @@ async def get_slot_candidates(request, plugin_pid: uuid.UUID, slot_name: str):
     components are ever listed.
     """
     plugin = await plugin_repository.get(plugin_pid)
-    plugin_obj = plugin_loader.load_plugin(plugin.package_name, plugin.name, plugin.version)
+    plugin_obj = _load_plugin(plugin.package_name, plugin.name, plugin.version)
     slot = next(
         (d for d in plugin_obj.input_definitions if d.name == slot_name), None
     )
@@ -170,7 +198,7 @@ async def get_slot_candidates(request, plugin_pid: uuid.UUID, slot_name: str):
 @router.get("/{plugin_pid}/project_config_definitions", response=list[dict])
 async def get_plugin_project_config_definitions(request, plugin_pid: uuid.UUID):
     plugin = await plugin_repository.get(plugin_pid)
-    plugin_obj = plugin_loader.load_plugin(plugin.package_name, plugin.name, plugin.version)
+    plugin_obj = _load_plugin(plugin.package_name, plugin.name, plugin.version)
     return [definition.model_dump(mode="json") for definition in plugin_obj.project_config_definitions]
 
 
@@ -337,7 +365,7 @@ async def update_plugin_config_state(
         request, plugin_pid: uuid.UUID, data: UpdatePluginConfigRequest
 ):
     project_plugin = await plugin_repository.get_with_related(plugin_pid)
-    plugin_obj = plugin_loader.load_plugin(project_plugin.package_name, project_plugin.name, project_plugin.version)
+    plugin_obj = _load_plugin(project_plugin.package_name, project_plugin.name, project_plugin.version)
 
     if not data.config:
         raise HttpError(400, "Config is required")
@@ -385,7 +413,7 @@ async def preview_plugin_config_state(
         request, plugin_pid: uuid.UUID, data: UpdatePluginConfigRequest
 ):
     project_plugin = await plugin_repository.get_with_related(plugin_pid)
-    plugin_obj = plugin_loader.load_plugin(project_plugin.package_name, project_plugin.name, project_plugin.version)
+    plugin_obj = _load_plugin(project_plugin.package_name, project_plugin.name, project_plugin.version)
 
     config, schema, ui_schema = plugin_obj.on_config_change(data.config)
 
@@ -417,7 +445,7 @@ async def get_plugin_evaluation_results(
 ):
     evaluation_plugin = await evaluation_plugin_repository.get_with_related(evaluation_plugin_pid)
     plugin = evaluation_plugin.plugin_config.plugin
-    plugin_obj = plugin_loader.load_plugin(plugin.package_name, plugin.name, plugin.version)
+    plugin_obj = _load_plugin(plugin.package_name, plugin.name, plugin.version)
     metrics = plugin_obj.get_metrics()
 
     evaluation = await evaluation_repository.get(evaluation_uuid)
@@ -447,7 +475,7 @@ async def get_project_plugin_config_state(
             404, f"Plugin {plugin_pid} not found"
         )
 
-    plugin_obj = plugin_loader.load_plugin(project_plugin.package_name, project_plugin.name, project_plugin.version)
+    plugin_obj = _load_plugin(project_plugin.package_name, project_plugin.name, project_plugin.version)
 
     plugin_config = None
     plugin_config_id = None
@@ -505,7 +533,7 @@ async def parse_plugin_config_state_from_dataset(
     file_content = response["Body"].read()
 
     plugin = await plugin_repository.get(plugin_pid)
-    plugin_obj = plugin_loader.load_plugin(plugin.package_name, plugin.name, plugin.version)
+    plugin_obj = _load_plugin(plugin.package_name, plugin.name, plugin.version)
 
     config = plugin_obj.parse_config_from_dataset(file_content)
 
