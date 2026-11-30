@@ -262,10 +262,17 @@ async def refresh_plugins(request, data: RefreshPluginRequest):
     """Re-import a package's plugin code. Only the project's already-installed
     plugins from that package are updated (metadata refreshed) — plugins the
     project did not install are never created or enabled here."""
-    plugins_package_dict = plugin_loader.refresh_package(data.package_name, data.version)
+    package_name = data.package_name
+    version = data.version
+    available = plugin_loader.list_packages().get(package_name) or {}
+    if version not in available and available:
+        # The installed version was removed (the package was updated in place):
+        # refresh the newest available one rather than fail the request.
+        version = str(max(available.keys(), key=parse_version))
+    plugins_package_dict = plugin_loader.refresh_package(package_name, version)
 
     existing = await plugin_repository.list_by_package(
-        data.project_uuid, data.package_name, data.version
+        data.project_uuid, package_name, version
     )
     existing_by_name = {p.name: p for p in existing}
 
