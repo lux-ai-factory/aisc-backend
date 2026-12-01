@@ -91,7 +91,7 @@ dependencies = [
     { name = "rich" },
 ]
 wheels = [
-    { filename = "aisc_plugin_interface-0.3.1-py3-none-any.whl", hash = "sha256:13013f42522a3fc28e82a74e9826ba547aa572a21083064e9db905d379ca8706" },
+    { filename = "aisc_plugin_interface-0.3.1-py3-none-any.whl", hash = "sha256:c8e9752187a33d6043206fbf0081707088a5303c7c3840e0bd4af428e42b5ded" },
 ]
 
 [package.optional-dependencies]
