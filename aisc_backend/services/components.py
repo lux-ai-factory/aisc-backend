@@ -75,6 +75,21 @@ def adapter_class(adapter_id: str) -> type[EndpointAdapter] | None:
     return None
 
 
+def needs_worker(cls: type | None) -> bool:
+    """Does listing this adapter's models require the eval worker (ADR 0009)?
+
+    A builtin adapter is dependency-free by construction and runs in-process. A
+    plugin-shipped adapter that overrides ``list_models`` may need deps the backend
+    does not have (a browser), so it runs on the worker; one that only declares
+    static ``models`` needs nothing and stays in-process.
+    """
+    if cls is None:
+        return False
+    if builtin_adapter(getattr(cls, "id", "")) is not None:
+        return False
+    return getattr(cls, "list_models", None) is not EndpointAdapter.list_models
+
+
 def resolve_endpoint_adapter(
     adapter_id: str | None = None, protocol: str | None = None
 ) -> type[EndpointAdapter] | None:

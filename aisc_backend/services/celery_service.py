@@ -17,11 +17,26 @@ celery: Celery = Celery(
 
 RUN_EVAL_TASK = "aisc_eval.dispatch.run_evaluation"
 RUN_PLUGIN_TASK = "aisc_eval.celery_tasks.run_plugin"
+LIST_MODELS_TASK = "aisc_eval.celery_tasks.list_models"
 
 
 async def run_evaluation(evaluation_uuid: uuid.UUID):
     run_evaluation_task_result = celery.send_task(RUN_EVAL_TASK, args=[evaluation_uuid])
     return run_evaluation_task_result
+
+
+async def list_models(spec: dict, timeout: float) -> dict:
+    """Dispatch a model listing to the eval worker and wait for its result.
+
+    The backend cannot run a browser-backed adapter, so the adapter is listed on
+    the worker (ADR 0009). The wait is bounded; a slow/unreachable worker raises
+    (the caller falls back to the adapter's declared models).
+    """
+    from asgiref.sync import sync_to_async
+
+    async_result = celery.send_task(LIST_MODELS_TASK, args=[spec])
+    result = await sync_to_async(async_result.get)(timeout=timeout)
+    return result if isinstance(result, dict) else {"models": [], "error": "unexpected worker result"}
 
 
 async def get_evaluation_tasks_status(task_pid: uuid.UUID) -> dict[str, TaskProgress]:

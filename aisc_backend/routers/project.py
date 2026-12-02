@@ -35,6 +35,7 @@ from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_backend.repositories.ai_component_repository import AISystemRepository, AIComponentRepository
 from aisc_backend.services import component_secrets as component_secrets
 from aisc_backend.services import components as component_service
+from aisc_backend.services import model_listing
 from aisc_evaluation.repositories.evaluation_repository import EvaluationRepository
 from aisc_backend.repositories.project_repository import ProjectRepository
 from aisc_evaluation.repositories.measurement_repository import MeasurementRepository
@@ -426,6 +427,9 @@ class ListModelsIn(Schema):
     #: the models; a static-model adapter needs no key.
     adapter: str | None = None
     adapter_config: dict | None = None
+    #: Bypass the TTL cache and dispatch a fresh worker listing (the UI's
+    #: "Refresh models"). Only meaningful for a worker-listed adapter.
+    refresh: bool = False
 
 
 class ListModelsOut(Schema):
@@ -467,6 +471,23 @@ async def list_component_models(request, pid: uuid.UUID, data: ListModelsIn):
         if cls is None:
             return ListModelsOut(models=[], error=f"Unknown adapter {data.adapter!r}")
         adapter = cls(data.adapter_config or None)
+        if component_service.needs_worker(cls):
+            # A plugin-shipped / browser-backed adapter: list it on the worker.
+            models, error = await model_listing.list_for_endpoint(
+                project=project,
+                adapter_id=data.adapter,
+                adapter_version=getattr(cls, "version", ""),
+                protocol=getattr(cls, "speaks", ""),
+                url=data.url,
+                adapter_config=data.adapter_config or {},
+                encrypted_secret=(
+                    model_listing.encrypt_form_secret(api_key) if api_key else None
+                ),
+                encrypted_headers=None,
+                refresh=data.refresh,
+                fallback_models=list(adapter.models),
+            )
+            return ListModelsOut(models=models, error=error)
         if not adapter.models and not api_key:
             return ListModelsOut(models=[], error="No API key provided")
         try:

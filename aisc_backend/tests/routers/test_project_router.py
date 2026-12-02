@@ -1,6 +1,6 @@
 from django.test import TestCase
 from ninja.testing import TestAsyncClient
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from aisc_backend.models import AIComponent, AIComponentType, Project, ProjectConfig, ProjectConfigCategory
 from aisc_evaluation.models import Evaluation, EvaluationPlugin, EvaluationStatus
@@ -24,6 +24,20 @@ class StaticEndpointAdapter(EndpointAdapter):
     serves = ("openai-chat",)
     Config = EmptyConfig
     models = ("alpha", "beta")
+
+
+class WorkerEndpointAdapter(EndpointAdapter):
+    """A bespoke adapter whose ``list_models`` does work (needs the worker)."""
+
+    id = "worker-test"
+    label = "Worker test"
+    speaks = "worker"
+    serves = ("openai-chat",)
+    Config = EmptyConfig
+    models = ("declared",)
+
+    def list_models(self, target, secret, *, verify_ssl=True):
+        return ["from-worker"]
 
 
 project_repository = ProjectRepository()
@@ -269,6 +283,42 @@ class ProjectComponentRouterTestCase(TestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual(response.data["models"], [])
         self.assertIsNotNone(response.data["error"])
+
+    async def test_list_models_delegates_a_worker_adapter(self):
+        # A bespoke adapter whose list_models does work is listed on the worker.
+        project = await owned_project()
+        with patch(
+            "aisc_backend.services.components.installed_adapters",
+            return_value=[WorkerEndpointAdapter],
+        ), patch(
+            "aisc_backend.services.model_listing.list_for_endpoint",
+            new=AsyncMock(return_value=(["dom-a", "dom-b"], None)),
+        ) as worker:
+            response = await client.post(
+                f"/{project.pid}/components/list-models",
+                json={"url": "https://bespoke.example.com", "adapter": "worker-test"},
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(response.data["models"], ["dom-a", "dom-b"])
+        self.assertIsNone(response.data["error"])
+        worker.assert_awaited_once()
+        # The fallback is the adapter's declared models, used only on failure.
+        self.assertEqual(worker.await_args.kwargs["fallback_models"], ["declared"])
+
+    async def test_list_models_passes_the_refresh_flag_through(self):
+        project = await owned_project()
+        with patch(
+            "aisc_backend.services.components.installed_adapters",
+            return_value=[WorkerEndpointAdapter],
+        ), patch(
+            "aisc_backend.services.model_listing.list_for_endpoint",
+            new=AsyncMock(return_value=(["fresh"], None)),
+        ) as worker:
+            await client.post(
+                f"/{project.pid}/components/list-models",
+                json={"url": "https://bespoke.example.com", "adapter": "worker-test", "refresh": True},
+            )
+        self.assertTrue(worker.await_args.kwargs["refresh"])
 
     async def test_datashape_merge_overlays_feature_edits(self):
         derived = {

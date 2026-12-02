@@ -17,6 +17,7 @@ from aisc_backend.repositories.project_config_repository import ProjectConfigRep
 from aisc_backend.schemas.ai_system import AIComponentInSchema, AIComponentOutSchema
 from aisc_backend.services import component_secrets as secrets
 from aisc_backend.services import components as component_service
+from aisc_backend.services import model_listing
 from aisc_backend.utils.encryption import decrypt_value
 from aisc_plugin_interface import ModelListingError
 from aisc_plugin_interface.adapters import Secret
@@ -191,15 +192,18 @@ async def upload_component_file(request, component_pid: uuid.UUID, file: File[Up
 
 
 @router.get("/{component_pid}/models", response=dict)
-async def get_component_models(request, component_pid: uuid.UUID):
+async def get_component_models(request, component_pid: uuid.UUID, refresh: bool = False):
     """List the models the component's endpoint adapter exposes.
 
-    The adapter resolves them (ADR 0009): a standard adapter discovers them from
-    the target; a custom adapter declares them in code (its static ``models``), so
-    a bespoke endpoint lists without a call out and without a key. When a key is
-    needed it is decrypted server-side and never sent to the client. On failure,
-    returns an empty list plus an error message so the UI can fall back to a
-    free-text model input.
+    A **builtin** adapter is listed in-process (ADR 0009): a standard one
+    discovers them from the target; a custom one declares them in code (its static
+    ``models``), so a bespoke endpoint lists without a call out and without a key.
+    A **plugin-shipped / browser-backed** adapter is listed on the eval worker
+    (which has its deps and Chromium) via ``model_listing``, with a short TTL
+    cache; ``?refresh=true`` bypasses the cache. On failure the adapter's declared
+    models are returned with a non-fatal error, so the UI can fall back to a
+    free-text model input. When a key is needed it is decrypted server-side (never
+    sent to the client) for a builtin, or passed encrypted to the worker.
     """
     component = await _authorized_component(request, component_pid)
     if not component.is_endpoint:
@@ -211,6 +215,22 @@ async def get_component_models(request, component_pid: uuid.UUID):
     if cls is None:
         raise HttpError(400, "No adapter is available for this component")
     adapter = cls(component.adapter_config or None)
+
+    if component_service.needs_worker(cls):
+        # A plugin-shipped adapter: the backend cannot run it, the worker can.
+        models, error = await model_listing.list_for_endpoint(
+            project=component.project,
+            adapter_id=component.adapter or getattr(cls, "id", ""),
+            adapter_version=component.adapter_version or getattr(cls, "version", ""),
+            protocol=component.protocol or "",
+            url=component.url,
+            adapter_config=component.adapter_config or {},
+            encrypted_secret=await model_listing.encrypted_secret_for(component),
+            encrypted_headers=await model_listing.encrypted_headers_for(component),
+            refresh=refresh,
+            fallback_models=list(adapter.models),
+        )
+        return {"models": models, "error": error}
 
     secret = Secret()
     if component.secret_key:

@@ -335,6 +335,29 @@ CELERY_BROKER_URL = env("CELERY_BROKER_URL","")
 REDIS_BACKEND_URL = env("REDIS_BACKEND_URL","")
 CELERY_APP_NAME = env("CELERY_APP_NAME","celery_app")
 
+# Worker-delegated model listing (ADR 0009): a browser/plugin-shipped adapter is
+# listed on the eval worker (which has its deps and Chromium), with a short TTL
+# cache so the UI's model picker does not drive a browser on every open. Redis is
+# already in the stack (the Celery result backend); without it, a per-process
+# cache is used. See aisc_backend/services/model_listing.py.
+MODEL_LISTING_CACHE_TTL = env.int("MODEL_LISTING_CACHE_TTL", 600)
+MODEL_LISTING_WORKER_TIMEOUT = env.int("MODEL_LISTING_WORKER_TIMEOUT", 180)
+_MODEL_LISTING_CACHE_URL = env("MODEL_LISTING_CACHE_URL", "") or REDIS_BACKEND_URL
+if _MODEL_LISTING_CACHE_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": _MODEL_LISTING_CACHE_URL,
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "model-listing",
+        }
+    }
+
 
 # Where plugins are discovered from (local disk). Defaults to the repo's
 # bundled def_plugins folder so the explore catalogue shows local packages

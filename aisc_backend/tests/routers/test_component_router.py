@@ -27,6 +27,20 @@ class StaticEndpointAdapter(EndpointAdapter):
     models = ("alpha", "beta")
 
 
+class WorkerEndpointAdapter(EndpointAdapter):
+    """A bespoke adapter whose ``list_models`` does work (needs the worker)."""
+
+    id = "worker-test"
+    label = "Worker test"
+    speaks = "worker"
+    serves = ("openai-chat",)
+    Config = EmptyConfig
+    models = ("declared",)
+
+    def list_models(self, target, secret, *, verify_ssl=True):
+        return ["from-worker"]
+
+
 class ComponentRouterTestCase(TestCase):
     def setUp(self):
         self.project = Project.objects.create(name="proj", status=ProjectStatus.Ready)
@@ -132,6 +146,45 @@ class ComponentRouterTestCase(TestCase):
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(res.json()["models"], ["alpha", "beta"])
         self.assertIsNone(res.json()["error"])
+
+    async def test_models_delegates_a_worker_adapter(self):
+        # A bespoke adapter whose list_models does work is listed on the worker.
+        comp = await self._component(
+            AIComponentType.ENDPOINT, protocol="worker", adapter="worker-test",
+            url="http://host.docker.internal:8090",
+        )
+        with (
+            patch(
+                "aisc_backend.services.components.installed_adapters",
+                return_value=[WorkerEndpointAdapter],
+            ),
+            patch(
+                "aisc_backend.services.model_listing.list_for_endpoint",
+                new=mock.AsyncMock(return_value=(["dom-a"], None)),
+            ) as worker,
+        ):
+            res = await client.get(f"/{comp.pid}/models")
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["models"], ["dom-a"])
+        worker.assert_awaited_once()
+
+    async def test_models_refresh_query_bypasses_the_cache(self):
+        comp = await self._component(
+            AIComponentType.ENDPOINT, protocol="worker", adapter="worker-test",
+            url="http://host.docker.internal:8090",
+        )
+        with (
+            patch(
+                "aisc_backend.services.components.installed_adapters",
+                return_value=[WorkerEndpointAdapter],
+            ),
+            patch(
+                "aisc_backend.services.model_listing.list_for_endpoint",
+                new=mock.AsyncMock(return_value=(["fresh"], None)),
+            ) as worker,
+        ):
+            await client.get(f"/{comp.pid}/models?refresh=true")
+        self.assertTrue(worker.await_args.kwargs["refresh"])
 
     async def test_models_falls_back_to_the_protocol_default_adapter(self):
         # No explicit adapter: the protocol's adapter is resolved (openai-chat ->
