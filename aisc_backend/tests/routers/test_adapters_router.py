@@ -25,6 +25,17 @@ class AdaptersRouterTestCase(TestCase):
         self.assertEqual(targets.get("secret"), "secret")
         self.assertEqual(targets.get("model"), "config")
 
+    async def test_the_catalogue_lists_the_protocol_registry(self):
+        # The protocols a component may be configured with (ADR 0009 D-12).
+        res = await client.get("/adapters")
+        self.assertEqual(res.status_code, 200, res.text)
+        protocols = {p["id"]: p for p in res.json()["protocols"]}
+        self.assertLessEqual({"openai-chat", "agent", "oip-v2", "rest"}, set(protocols))
+        self.assertTrue(protocols["openai-chat"]["face"])
+        self.assertTrue(protocols["agent"]["face"])
+        self.assertFalse(protocols["rest"]["face"])
+        self.assertTrue(protocols["openai-chat"]["label"])
+
     async def test_presets_include_the_standard_forms(self):
         res = await client.get("/presets")
         self.assertEqual(res.status_code, 200, res.text)
