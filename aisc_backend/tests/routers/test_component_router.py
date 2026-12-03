@@ -159,14 +159,46 @@ class ComponentRouterTestCase(TestCase):
                 return_value=[WorkerEndpointAdapter],
             ),
             patch(
-                "aisc_backend.services.model_listing.list_for_endpoint",
-                new=mock.AsyncMock(return_value=(["dom-a"], None)),
+                "aisc_backend.services.model_listing.start_listing",
+                new=mock.AsyncMock(return_value={"status": "ready", "models": ["dom-a"], "error": None, "job_id": None}),
             ) as worker,
         ):
             res = await client.get(f"/{comp.pid}/models")
-        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(res.json()["models"], ["dom-a"])
         worker.assert_awaited_once()
+
+    async def test_models_cold_returns_a_warming_handle(self):
+        comp = await self._component(
+            AIComponentType.ENDPOINT, protocol="worker", adapter="worker-test",
+            url="http://host.docker.internal:8090",
+        )
+        with (
+            patch(
+                "aisc_backend.services.components.installed_adapters",
+                return_value=[WorkerEndpointAdapter],
+            ),
+            patch(
+                "aisc_backend.services.model_listing.start_listing",
+                new=mock.AsyncMock(return_value={"status": "warming", "models": [], "error": None, "job_id": "j1"}),
+            ),
+        ):
+            res = await client.get(f"/{comp.pid}/models")
+        self.assertEqual(res.status_code, 202, res.content)
+        self.assertEqual(res.json()["status"], "warming")
+
+    async def test_models_status_route(self):
+        comp = await self._component(
+            AIComponentType.ENDPOINT, protocol="worker", adapter="worker-test",
+            url="http://host.docker.internal:8090",
+        )
+        with patch(
+            "aisc_backend.services.model_listing.listing_status",
+            new=mock.AsyncMock(return_value={"status": "ready", "models": ["x"], "error": None, "job_id": "j"}),
+        ):
+            res = await client.get(f"/{comp.pid}/models/status?job_id=j")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.json()["models"], ["x"])
 
     async def test_models_refresh_query_bypasses_the_cache(self):
         comp = await self._component(
@@ -179,8 +211,8 @@ class ComponentRouterTestCase(TestCase):
                 return_value=[WorkerEndpointAdapter],
             ),
             patch(
-                "aisc_backend.services.model_listing.list_for_endpoint",
-                new=mock.AsyncMock(return_value=(["fresh"], None)),
+                "aisc_backend.services.model_listing.start_listing",
+                new=mock.AsyncMock(return_value={"status": "ready", "models": ["fresh"], "error": None, "job_id": None}),
             ) as worker,
         ):
             await client.get(f"/{comp.pid}/models?refresh=true")

@@ -291,19 +291,49 @@ class ProjectComponentRouterTestCase(TestCase):
             "aisc_backend.services.components.installed_adapters",
             return_value=[WorkerEndpointAdapter],
         ), patch(
-            "aisc_backend.services.model_listing.list_for_endpoint",
-            new=AsyncMock(return_value=(["dom-a", "dom-b"], None)),
+            "aisc_backend.services.model_listing.start_listing",
+            new=AsyncMock(return_value={"status": "ready", "models": ["dom-a", "dom-b"], "error": None, "job_id": None}),
         ) as worker:
             response = await client.post(
                 f"/{project.pid}/components/list-models",
                 json={"url": "https://bespoke.example.com", "adapter": "worker-test"},
             )
-        self.assertEqual(200, response.status_code, response.text)
-        self.assertEqual(response.data["models"], ["dom-a", "dom-b"])
-        self.assertIsNone(response.data["error"])
+        self.assertEqual(200, response.status_code, response.content)
+        self.assertEqual(response.json()["models"], ["dom-a", "dom-b"])
+        self.assertIsNone(response.json()["error"])
         worker.assert_awaited_once()
         # The fallback is the adapter's declared models, used only on failure.
         self.assertEqual(worker.await_args.kwargs["fallback_models"], ["declared"])
+
+    async def test_list_models_cold_returns_a_warming_handle(self):
+        # A cold build returns immediately (202 + job id), not a blocked request.
+        project = await owned_project()
+        with patch(
+            "aisc_backend.services.components.installed_adapters",
+            return_value=[WorkerEndpointAdapter],
+        ), patch(
+            "aisc_backend.services.model_listing.start_listing",
+            new=AsyncMock(return_value={"status": "warming", "models": [], "error": None, "job_id": "job-1"}),
+        ):
+            response = await client.post(
+                f"/{project.pid}/components/list-models",
+                json={"url": "https://bespoke.example.com", "adapter": "worker-test"},
+            )
+        self.assertEqual(202, response.status_code, response.content)
+        self.assertEqual(response.json()["status"], "warming")
+        self.assertEqual(response.json()["job_id"], "job-1")
+
+    async def test_list_models_status_route(self):
+        project = await owned_project()
+        with patch(
+            "aisc_backend.services.model_listing.listing_status",
+            new=AsyncMock(return_value={"status": "ready", "models": ["a"], "error": None, "job_id": "j"}),
+        ):
+            response = await client.get(
+                f"/{project.pid}/components/list-models/status?job_id=j"
+            )
+        self.assertEqual(200, response.status_code, response.content)
+        self.assertEqual(response.json()["models"], ["a"])
 
     async def test_list_models_passes_the_refresh_flag_through(self):
         project = await owned_project()
@@ -311,8 +341,8 @@ class ProjectComponentRouterTestCase(TestCase):
             "aisc_backend.services.components.installed_adapters",
             return_value=[WorkerEndpointAdapter],
         ), patch(
-            "aisc_backend.services.model_listing.list_for_endpoint",
-            new=AsyncMock(return_value=(["fresh"], None)),
+            "aisc_backend.services.model_listing.start_listing",
+            new=AsyncMock(return_value={"status": "ready", "models": ["fresh"], "error": None, "job_id": None}),
         ) as worker:
             await client.post(
                 f"/{project.pid}/components/list-models",

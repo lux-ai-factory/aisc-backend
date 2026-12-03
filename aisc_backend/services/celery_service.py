@@ -25,18 +25,43 @@ async def run_evaluation(evaluation_uuid: uuid.UUID):
     return run_evaluation_task_result
 
 
-async def list_models(spec: dict, timeout: float) -> dict:
-    """Dispatch a model listing to the eval worker and wait for its result.
+async def start_list_models(spec: dict) -> str:
+    """Dispatch a model listing to the eval worker and return its task id.
 
     The backend cannot run a browser-backed adapter, so the adapter is listed on
-    the worker (ADR 0009). The wait is bounded; a slow/unreachable worker raises
-    (the caller falls back to the adapter's declared models).
+    the worker (ADR 0009). The call does not wait: a cold adapter build takes
+    minutes, so the caller returns a ``warming`` handle and the UI polls
+    :func:`get_list_models_state` / :func:`get_list_models_result`.
     """
+    async_result = celery.send_task(LIST_MODELS_TASK, args=[spec])
+    return async_result.id
+
+
+async def get_list_models_state(job_id: str) -> str:
+    """The celery state of a listing task (mirrors ``get_evaluation_task_state``)."""
     from asgiref.sync import sync_to_async
 
-    async_result = celery.send_task(LIST_MODELS_TASK, args=[spec])
-    result = await sync_to_async(async_result.get)(timeout=timeout)
-    return result if isinstance(result, dict) else {"models": [], "error": "unexpected worker result"}
+    def _state() -> str:
+        try:
+            return str(AsyncResult(job_id, app=celery).state)
+        except Exception:  # noqa: BLE001 - a broker hiccup must not fail the poll
+            return "UNKNOWN"
+
+    return await sync_to_async(_state)()
+
+
+async def get_list_models_result(job_id: str) -> dict | None:
+    """The listing task's result when it has succeeded, else ``None``."""
+    from asgiref.sync import sync_to_async
+
+    def _result() -> dict | None:
+        try:
+            result = AsyncResult(job_id, app=celery)
+            return result.result if result.successful() else None
+        except Exception:  # noqa: BLE001 - a broker hiccup must not fail the poll
+            return None
+
+    return await sync_to_async(_result)()
 
 
 async def get_evaluation_tasks_status(task_pid: uuid.UUID) -> dict[str, TaskProgress]:

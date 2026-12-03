@@ -31,6 +31,9 @@ project_config_repository = ProjectConfigRepository()
 
 #: Cache namespace; a bump invalidates every cached listing.
 _NAMESPACE = "adapter-models:v1"
+#: A dispatched listing job -> the cache key to fill when it finishes.
+_JOB_PREFIX = "adapter-models-job:"
+_JOB_TTL = 3600
 
 
 def cache_key(
@@ -128,7 +131,7 @@ async def build_spec(
     }
 
 
-async def list_for_endpoint(
+async def start_listing(
     *,
     project,
     adapter_id: str,
@@ -140,41 +143,68 @@ async def list_for_endpoint(
     encrypted_headers: dict[str, str] | None,
     refresh: bool,
     fallback_models: list[str],
-) -> tuple[list[str], str | None]:
-    """Return ``(models, error)`` for a non-builtin adapter, via the worker + cache.
+) -> dict:
+    """Return the listing now, or a job handle when the worker must run (ADR 0009).
 
-    A fresh cache entry is returned as-is; ``refresh=True`` bypasses it. On a
-    worker timeout/failure the adapter's **declared** models are returned with a
-    non-fatal error, matching the current graceful behaviour.
+    A fresh cache entry (and no ``refresh``) is a single-shot ``ready`` response.
+    A miss/refresh **dispatches** the worker and returns immediately with a
+    ``warming`` handle, so a cold adapter build (venv + Chromium, minutes) does not
+    block the request or silently fall back; the UI polls :func:`listing_status`.
     """
     key = cache_key(project.pid, adapter_id, adapter_version, protocol, url, adapter_config)
     if not refresh:
         cached = get_cached(key)
         if cached is not None:
-            return list(cached), None
+            return {"status": "ready", "models": list(cached), "error": None, "job_id": None}
 
-    try:
-        spec = await build_spec(
-            project=project,
-            adapter_id=adapter_id,
-            adapter_version=adapter_version,
-            protocol=protocol,
-            url=url,
-            adapter_config=adapter_config,
-            encrypted_secret=encrypted_secret,
-            encrypted_headers=encrypted_headers,
-        )
-        result = await celery_service.list_models(
-            spec, timeout=settings.MODEL_LISTING_WORKER_TIMEOUT
-        )
-    except Exception:  # noqa: BLE001 - a worker hiccup must not fail the UI
-        return list(fallback_models), "the model listing worker is unavailable"
+    spec = await build_spec(
+        project=project,
+        adapter_id=adapter_id,
+        adapter_version=adapter_version,
+        protocol=protocol,
+        url=url,
+        adapter_config=adapter_config,
+        encrypted_secret=encrypted_secret,
+        encrypted_headers=encrypted_headers,
+    )
+    job_id = await celery_service.start_list_models(spec)
+    cache.set(_JOB_PREFIX + job_id, {"key": key, "fallback": list(fallback_models)}, _JOB_TTL)
+    return {"status": "warming", "models": [], "error": None, "job_id": job_id}
 
-    models = result.get("models") or []
-    if models:
-        set_cached(key, models)
-        return list(models), None
-    return list(fallback_models), result.get("error") or "no models were listed"
+
+async def listing_status(job_id: str) -> dict:
+    """The state of a dispatched listing: ``warming``, ``ready`` or ``error``.
+
+    On success the list is cached under the job's key; on a terminal failure the
+    adapter's declared models are returned with a non-fatal error.
+    """
+    job = cache.get(_JOB_PREFIX + job_id) or {}
+    fallback = list(job.get("fallback") or [])
+    state = await celery_service.get_list_models_state(job_id)
+
+    if state == "SUCCESS":
+        result = await celery_service.get_list_models_result(job_id) or {}
+        models = result.get("models") or []
+        if models:
+            if job.get("key"):
+                set_cached(job["key"], models)
+            cache.delete(_JOB_PREFIX + job_id)
+            return {"status": "ready", "models": list(models), "error": None, "job_id": job_id}
+        cache.delete(_JOB_PREFIX + job_id)
+        return {
+            "status": "error",
+            "models": fallback,
+            "error": result.get("error") or "no models were listed",
+            "job_id": job_id,
+        }
+    if state in ("FAILURE", "REVOKED"):
+        return {
+            "status": "error",
+            "models": fallback,
+            "error": "the model listing worker failed",
+            "job_id": job_id,
+        }
+    return {"status": "warming", "models": [], "error": None, "job_id": job_id}
 
 
 def encrypt_form_secret(secret: str) -> str:

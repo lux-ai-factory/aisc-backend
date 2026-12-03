@@ -2,7 +2,7 @@ import uuid
 from pathlib import Path
 
 from asgiref.sync import sync_to_async
-from django.http import StreamingHttpResponse
+from django.http import JsonResponse, StreamingHttpResponse
 from ninja import Router, File, Schema
 from ninja.errors import HttpError
 from ninja.files import UploadedFile
@@ -24,6 +24,16 @@ from aisc_plugin_interface.adapters import Secret
 from config.settings import MODEL_LISTING_SSL_VERIFY
 
 router = Router(tags=["component"])
+
+
+def _models_response(result: dict) -> JsonResponse:
+    """202 while the worker warms a cold adapter, 200 once the listing is ready.
+
+    A ``warming`` handle lets the UI poll instead of blocking (or silently
+    falling back) while a first-time adapter build fetches deps + Chromium.
+    """
+    status = 202 if result.get("status") == "warming" else 200
+    return JsonResponse(result, status=status)
 
 ai_component_repository = AIComponentRepository()
 project_config_repository = ProjectConfigRepository()
@@ -218,7 +228,7 @@ async def get_component_models(request, component_pid: uuid.UUID, refresh: bool 
 
     if component_service.needs_worker(cls):
         # A plugin-shipped adapter: the backend cannot run it, the worker can.
-        models, error = await model_listing.list_for_endpoint(
+        result = await model_listing.start_listing(
             project=component.project,
             adapter_id=component.adapter or getattr(cls, "id", ""),
             adapter_version=component.adapter_version or getattr(cls, "version", ""),
@@ -230,7 +240,7 @@ async def get_component_models(request, component_pid: uuid.UUID, refresh: bool 
             refresh=refresh,
             fallback_models=list(adapter.models),
         )
-        return {"models": models, "error": error}
+        return _models_response(result)
 
     secret = Secret()
     if component.secret_key:
@@ -254,6 +264,13 @@ async def get_component_models(request, component_pid: uuid.UUID, refresh: bool 
         return {"models": [], "error": str(exc)}
     except Exception as exc:  # pragma: no cover - defensive
         return {"models": [], "error": str(exc)}
+
+
+@router.get("/{component_pid}/models/status", response=dict)
+async def get_component_models_status(request, component_pid: uuid.UUID, job_id: str):
+    """Poll a dispatched worker listing (ADR 0009): ``warming``, ``ready`` or ``error``."""
+    await _authorized_component(request, component_pid)
+    return await model_listing.listing_status(job_id)
 
 
 @router.post("/{component_pid}/test", response=ComponentTryOut)

@@ -36,6 +36,7 @@ from aisc_backend.repositories.ai_component_repository import AISystemRepository
 from aisc_backend.services import component_secrets as component_secrets
 from aisc_backend.services import components as component_service
 from aisc_backend.services import model_listing
+from django.http import JsonResponse
 from aisc_evaluation.repositories.evaluation_repository import EvaluationRepository
 from aisc_backend.repositories.project_repository import ProjectRepository
 from aisc_evaluation.repositories.measurement_repository import MeasurementRepository
@@ -473,7 +474,7 @@ async def list_component_models(request, pid: uuid.UUID, data: ListModelsIn):
         adapter = cls(data.adapter_config or None)
         if component_service.needs_worker(cls):
             # A plugin-shipped / browser-backed adapter: list it on the worker.
-            models, error = await model_listing.list_for_endpoint(
+            result = await model_listing.start_listing(
                 project=project,
                 adapter_id=data.adapter,
                 adapter_version=getattr(cls, "version", ""),
@@ -487,7 +488,8 @@ async def list_component_models(request, pid: uuid.UUID, data: ListModelsIn):
                 refresh=data.refresh,
                 fallback_models=list(adapter.models),
             )
-            return ListModelsOut(models=models, error=error)
+            status = 202 if result.get("status") == "warming" else 200
+            return JsonResponse(result, status=status)
         if not adapter.models and not api_key:
             return ListModelsOut(models=[], error="No API key provided")
         try:
@@ -512,6 +514,14 @@ async def list_component_models(request, pid: uuid.UUID, data: ListModelsIn):
         return ListModelsOut(models=[], error=str(exc))
     except Exception as exc:  # noqa: BLE001 - mirror the saved-component listing
         return ListModelsOut(models=[], error=str(exc))
+
+
+@router.get("/{pid}/components/list-models/status", response=dict)
+async def list_component_models_status(request, pid: uuid.UUID, job_id: str):
+    """Poll a dispatched worker listing (ADR 0009): ``warming``, ``ready`` or ``error``."""
+    project = await project_repository.get(pid)
+    await role_or_404(request, project)
+    return await model_listing.listing_status(job_id)
 
 
 @router.post("/{pid}/datasets", response=AIComponentOutSchema)
