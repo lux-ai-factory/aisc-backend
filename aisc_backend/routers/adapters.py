@@ -31,3 +31,24 @@ async def list_presets(request):
             for preset in entry.get("presets", []):
                 seen.setdefault(preset["id"], preset)
     return list(seen.values())
+
+
+@router.get("/faces", response=dict)
+async def list_faces(request):
+    """The face catalogue (ADR 0010): each face's **run-time parameters**.
+
+    A plugin slot's face (the protocol it speaks, from its ``accepts``) declares the
+    options a run sets per bound slot — ``openai-chat`` carries ``model``. The Start
+    Evaluation page renders them; the bound component's config supplies the default.
+    """
+    from aisc_plugin_interface.adapters import FACES
+
+    return {
+        "faces": [
+            {
+                "id": face.id,
+                "parameters": [param.model_dump(mode="json") for param in face.parameters],
+            }
+            for face in FACES.values()
+        ]
+    }

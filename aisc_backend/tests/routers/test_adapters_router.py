@@ -12,15 +12,32 @@ class AdaptersRouterTestCase(TestCase):
         res = await client.get("/adapters")
         self.assertEqual(res.status_code, 200, res.text)
         body = res.json()
-        self.assertEqual(body["abi_version"], "1")
+        self.assertEqual(body["abi_version"], "2")
         builtin = body["packages"]["aisc-plugin-interface"]
         entry = next(iter(builtin.values()))
         ids = {a["id"] for a in entry["adapters"]}
         self.assertLessEqual({"csv", "tsv", "parquet", "openai", "rest", "a2a", "oip"}, ids)
         self.assertEqual(entry["source"], "builtin")
+        # ADR 0010: every adapter manifest declares its form (`inputs`).
+        openai = next(a for a in entry["adapters"] if a["id"] == "openai")
+        targets = {i["key"]: i["target"] for i in openai["inputs"]}
+        self.assertEqual(targets.get("url"), "url")
+        self.assertEqual(targets.get("secret"), "secret")
+        self.assertEqual(targets.get("model"), "config")
 
     async def test_presets_include_the_standard_forms(self):
         res = await client.get("/presets")
         self.assertEqual(res.status_code, 200, res.text)
         ids = {p["id"] for p in res.json()}
         self.assertLessEqual({"llm", "agent", "model-api", "dataset", "model-file"}, ids)
+
+    async def test_faces_declare_their_runtime_parameters(self):
+        # ADR 0010: the face catalogue carries each face's run-time options.
+        res = await client.get("/faces")
+        self.assertEqual(res.status_code, 200, res.text)
+        faces = {f["id"]: f for f in res.json()["faces"]}
+        self.assertIn("openai-chat", faces)
+        self.assertIn("agent", faces)
+        openai_chat = {p["key"]: p for p in faces["openai-chat"]["parameters"]}
+        self.assertIn("model", openai_chat)
+        self.assertEqual(openai_chat["model"]["widget"], "model")
