@@ -5,6 +5,7 @@ These are pure functions over an unsaved component and a slot, so they need no
 database.
 """
 from django.test import SimpleTestCase
+from unittest.mock import patch
 
 from aisc_backend.models.ai_system import AIComponent, AIComponentType
 from aisc_backend.services import components as component_service
@@ -148,6 +149,58 @@ class ReferenceAdapterTestCase(SimpleTestCase):
         self.assertEqual(adapter, "hf-onnx")
         self.assertEqual(version, "1")
         self.assertEqual(config, {})
+
+    def test_an_exact_reads_match_beats_the_wildcard_file_adapter(self):
+        # `file` reads `*`, so a naive first-match would shadow the reference
+        # converter; an exact `reads` match must win.
+        with patch.object(
+            component_service, "installed_adapters",
+            return_value=[*BUILTIN_ADAPTERS, _HfOnnxAdapter, _UrlOnnxAdapter],
+        ):
+            self.assertEqual(component_service.resolve_data_adapter("url").id, "download-onnx")
+            self.assertEqual(component_service.resolve_data_adapter("hf").id, "hf-onnx")
+            self.assertEqual(component_service.resolve_data_adapter("kv").id, "file")
+
+
+class ResolveDataAdapterTestCase(SimpleTestCase):
+    """The data counterpart of resolve_endpoint_adapter (ADR 0009/0010)."""
+
+    def _resolve(self, format, adapter_id=None, accepts=None):
+        with patch.object(
+            component_service, "installed_adapters", return_value=list(BUILTIN_ADAPTERS)
+        ):
+            return component_service.resolve_data_adapter(format, adapter_id, accepts)
+
+    def test_the_format_picks_the_data_adapter(self):
+        self.assertEqual(self._resolve("csv").id, "csv")
+        self.assertEqual(self._resolve("tsv").id, "tsv")
+        self.assertEqual(self._resolve("parquet").id, "parquet")
+        self.assertEqual(self._resolve("jsonl").id, "jsonl")
+        self.assertEqual(self._resolve("json").id, "json")
+        self.assertEqual(self._resolve("onnx").id, "onnx")
+
+    def test_an_unknown_format_falls_back_to_the_raw_file_adapter(self):
+        self.assertEqual(self._resolve("kv").id, "file")
+        self.assertEqual(self._resolve("").id, "file")
+
+    def test_an_explicit_adapter_id_wins(self):
+        self.assertEqual(self._resolve("csv", "parquet").id, "parquet")
+        self.assertEqual(self._resolve("csv", "file").id, "file")
+
+    def test_accepts_filters_by_produced_value_type(self):
+        # `csv` produces table/records; a records slot keeps it.
+        self.assertEqual(self._resolve("csv", accepts={"records"}).id, "csv")
+        # `onnx` produces onnx-session; no builtin reads `onnx` for records.
+        self.assertIsNone(self._resolve("onnx", accepts={"records"}))
+
+
+class ValidateDataConfigTestCase(SimpleTestCase):
+    def test_a_data_adapter_config_is_validated_against_its_config(self):
+        # An unknown key is rejected by the adapter's `extra="forbid"` Config;
+        # an unknown adapter id is stored as given.
+        with self.assertRaises(Exception):
+            component_service.validate_config("csv", {"nope": 1})
+        self.assertEqual(component_service.validate_config("no-such-adapter", {"a": 1}), {"a": 1})
 
 
 class ResolveInputAdapterTestCase(SimpleTestCase):

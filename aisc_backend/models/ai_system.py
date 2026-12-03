@@ -6,8 +6,9 @@ from .common import Base, HasData
 class AIComponentType(models.TextChoices):
     """The kind of an ``AIComponent`` (ADR 0009): file, derived, reference, endpoint.
 
-    ``LLM`` is retained only so the ``llm`` → ``endpoint`` data migration has a
-    name to map from; new rows never use it.
+    There is no ``llm`` type: an LLM is an endpoint with the ``openai`` adapter.
+    Historical migrations still name the string (0043 converts old ``llm`` rows to
+    ``endpoint``); new rows never use it.
     """
 
     DATASET = "dataset", "Dataset"
@@ -15,7 +16,6 @@ class AIComponentType(models.TextChoices):
     DATASHAPE = "datashape", "DataShape (derived from a dataset)"
     RESOURCE = "resource", "Resource / generic reference"
     ENDPOINT = "endpoint", "Endpoint"
-    LLM = "llm", "LLM (legacy, migrated to endpoint)"
 
 
 class AISystem(Base):

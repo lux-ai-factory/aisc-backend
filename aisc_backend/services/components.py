@@ -75,6 +75,75 @@ def adapter_class(adapter_id: str) -> type[EndpointAdapter] | None:
     return None
 
 
+def builtin_data_adapter(adapter_id: str) -> type[DataAdapter] | None:
+    for cls in BUILTIN_ADAPTERS:
+        if getattr(cls, "id", "") == adapter_id and issubclass(cls, DataAdapter):
+            return cls
+    return None
+
+
+def data_adapter_class(adapter_id: str) -> type[DataAdapter] | None:
+    """The data adapter for an id: the standard library first, then a discovered
+    package (ADR 0009 D-19). Mirrors :func:`adapter_class` for the data kind."""
+    cls = builtin_data_adapter(adapter_id)
+    if cls is not None:
+        return cls
+    try:
+        from aisc_plugins.routers.plugin import plugin_loader
+    except Exception:  # pragma: no cover - the loader is present in the app
+        return None
+    for package, versions in (plugin_loader.list_adapters() or {}).items():
+        if package == "aisc-plugin-interface":
+            continue
+        for version, entry in versions.items():
+            for manifest in entry.get("adapters", []):
+                if manifest.get("id") == adapter_id and manifest.get("kind") == "data":
+                    try:
+                        return plugin_loader.load_adapter(package, version, adapter_id)
+                    except Exception:
+                        return None
+    return None
+
+
+def resolve_data_adapter(
+    format: str = "",
+    adapter_id: str | None = None,
+    accepts: set[str] | list[str] | None = None,
+) -> type[DataAdapter] | None:
+    """The data adapter for a component's format, or an explicit adapter id.
+
+    With an ``adapter_id`` the named adapter wins (the caller validates it fits).
+    Otherwise the first installed data adapter whose ``reads`` include the format
+    (or ``*``); when ``accepts`` is given, its ``produces`` must intersect the slot's
+    accepted value types. This is the data counterpart of
+    :func:`resolve_endpoint_adapter`, so the form can show the auto-picked adapter
+    (``csv``, ``tsv``, ``parquet``, ``jsonl``, ``json``, ``onnx``, else ``file``).
+    """
+    if adapter_id:
+        return data_adapter_class(adapter_id)
+    classes = [a for a in installed_adapters() if issubclass(a, DataAdapter)]
+    wanted = set(accepts) if accepts else None
+    f = format or ""
+
+    def fits(cls: type[DataAdapter]) -> bool:
+        reads = getattr(cls, "reads", ()) or ()
+        if reads and "*" not in reads and f not in reads:
+            return False
+        if wanted is not None and not (set(getattr(cls, "produces", ()) or ()) & wanted):
+            return False
+        return True
+
+    # An exact `reads` match wins over the `*` raw-file fallback, so a reference
+    # (`url`/`hf`) picks its converter rather than `file`.
+    for cls in classes:
+        if f and f in (getattr(cls, "reads", ()) or ()) and fits(cls):
+            return cls
+    for cls in classes:
+        if fits(cls):
+            return cls
+    return None
+
+
 def needs_worker(cls: type | None) -> bool:
     """Does listing this adapter's models require the eval worker (ADR 0009)?
 
@@ -112,9 +181,10 @@ def validate_config(adapter_id: str, config: dict | None) -> dict:
     """Validate a component's adapter config with the adapter's pydantic ``Config``.
 
     An unknown adapter (one whose package is not importable here) is stored as
-    given; the worker validates it against the same ``Config`` at run time.
+    given; the worker validates it against the same ``Config`` at run time. The
+    lookup covers endpoint and data adapters (ADR 0009 D-19).
     """
-    cls = adapter_class(adapter_id) if adapter_id else None
+    cls = (adapter_class(adapter_id) or data_adapter_class(adapter_id)) if adapter_id else None
     if cls is None:
         return dict(config or {})
     return cls.Config.model_validate(config or {}).model_dump()
@@ -278,6 +348,12 @@ async def resolve_secret(component: AIComponent) -> Secret:
 
 
 async def component_row(component: AIComponent) -> dict:
+    # A file component's auto-picked data adapter (its `format` → adapter); the
+    # explicit override, if any, is `component.adapter`. ADR 0009/0010.
+    data_adapter = ""
+    if component.component_type in (AIComponentType.DATASET, AIComponentType.MODEL):
+        cls = resolve_data_adapter(component.format or "", None)
+        data_adapter = getattr(cls, "id", "") if cls is not None else ""
     return {
         "pid": str(component.pid),
         "name": component.name,
@@ -291,6 +367,7 @@ async def component_row(component: AIComponent) -> dict:
         "url": component.url or "",
         "protocol": component.protocol or "",
         "adapter": component.adapter or "",
+        "data_adapter": data_adapter,
         "adapter_version": component.adapter_version or "",
         "adapter_config": component.adapter_config or {},
         "preset": component.preset or "",

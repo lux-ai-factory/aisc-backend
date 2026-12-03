@@ -21,6 +21,8 @@ class AIComponentOutSchema(ModelSchema):
     #: Filled by the component service row, not a model column.
     has_secret: bool = False
     secret_headers: list[str] = Field(default=[])
+    #: The auto-picked data adapter for a file component (its `format` → adapter).
+    data_adapter: str = ""
 
     class Meta:
         model = AIComponent
