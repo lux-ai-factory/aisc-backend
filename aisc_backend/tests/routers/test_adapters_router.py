@@ -16,7 +16,8 @@ class AdaptersRouterTestCase(TestCase):
         builtin = body["packages"]["aisc-plugin-interface"]
         entry = next(iter(builtin.values()))
         ids = {a["id"] for a in entry["adapters"]}
-        self.assertLessEqual({"csv", "tsv", "parquet", "openai", "rest", "a2a", "oip"}, ids)
+        # ADR 0011: the standard library is exactly these seven.
+        self.assertEqual(ids, {"csv", "tsv", "parquet", "onnx", "openai", "rest", "a2a"})
         self.assertEqual(entry["source"], "builtin")
         # ADR 0010: every adapter manifest declares its form (`inputs`).
         openai = next(a for a in entry["adapters"] if a["id"] == "openai")
@@ -40,7 +41,9 @@ class AdaptersRouterTestCase(TestCase):
         res = await client.get("/presets")
         self.assertEqual(res.status_code, 200, res.text)
         ids = {p["id"] for p in res.json()}
-        self.assertLessEqual({"llm", "agent", "model-api", "dataset", "model-file"}, ids)
+        # ADR 0011 removed the `model-api` preset (it pointed at the custom `oip`).
+        self.assertLessEqual({"llm", "agent", "dataset", "model-file"}, ids)
+        self.assertNotIn("model-api", ids)
 
     async def test_faces_declare_their_runtime_parameters(self):
         # ADR 0010: the face catalogue carries each face's run-time options.

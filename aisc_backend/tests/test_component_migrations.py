@@ -14,7 +14,7 @@ from django.test import TransactionTestCase
 
 BASE_LLM = ("aisc_backend", "0042_alter_runbinding_evaluation_plugin_and_more")
 WITH_ENDPOINTS = ("aisc_backend", "0043_component_endpoint_model")
-HEAD = ("aisc_backend", "0045_alter_aicomponent_component_type")
+HEAD = ("aisc_backend", "0046_clear_removed_adapter_ids")
 
 
 class _MigrationTestCase(TransactionTestCase):

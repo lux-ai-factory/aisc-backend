@@ -150,16 +150,15 @@ class ReferenceAdapterTestCase(SimpleTestCase):
         self.assertEqual(version, "1")
         self.assertEqual(config, {})
 
-    def test_an_exact_reads_match_beats_the_wildcard_file_adapter(self):
-        # `file` reads `*`, so a naive first-match would shadow the reference
-        # converter; an exact `reads` match must win.
+    def test_an_exact_reads_match_wins_for_a_reference_format(self):
         with patch.object(
             component_service, "installed_adapters",
             return_value=[*BUILTIN_ADAPTERS, _HfOnnxAdapter, _UrlOnnxAdapter],
         ):
             self.assertEqual(component_service.resolve_data_adapter("url").id, "download-onnx")
             self.assertEqual(component_service.resolve_data_adapter("hf").id, "hf-onnx")
-            self.assertEqual(component_service.resolve_data_adapter("kv").id, "file")
+            # ADR 0011 removed the `*` raw-file fallback: an unknown format is None.
+            self.assertIsNone(component_service.resolve_data_adapter("kv"))
 
 
 class ResolveDataAdapterTestCase(SimpleTestCase):
@@ -175,23 +174,62 @@ class ResolveDataAdapterTestCase(SimpleTestCase):
         self.assertEqual(self._resolve("csv").id, "csv")
         self.assertEqual(self._resolve("tsv").id, "tsv")
         self.assertEqual(self._resolve("parquet").id, "parquet")
-        self.assertEqual(self._resolve("jsonl").id, "jsonl")
-        self.assertEqual(self._resolve("json").id, "json")
         self.assertEqual(self._resolve("onnx").id, "onnx")
 
-    def test_an_unknown_format_falls_back_to_the_raw_file_adapter(self):
-        self.assertEqual(self._resolve("kv").id, "file")
-        self.assertEqual(self._resolve("").id, "file")
+    def test_an_unknown_format_has_no_adapter(self):
+        # ADR 0011 removed the `file`/`json`/`jsonl` built-ins.
+        self.assertIsNone(self._resolve("kv"))
+        self.assertIsNone(self._resolve("jsonl"))
+        self.assertIsNone(self._resolve("json"))
+        self.assertIsNone(self._resolve(""))
 
     def test_an_explicit_adapter_id_wins(self):
         self.assertEqual(self._resolve("csv", "parquet").id, "parquet")
-        self.assertEqual(self._resolve("csv", "file").id, "file")
+        self.assertIsNone(self._resolve("csv", "file"))  # removed id
 
     def test_accepts_filters_by_produced_value_type(self):
         # `csv` produces table/records; a records slot keeps it.
         self.assertEqual(self._resolve("csv", accepts={"records"}).id, "csv")
         # `onnx` produces onnx-session; no builtin reads `onnx` for records.
         self.assertIsNone(self._resolve("onnx", accepts={"records"}))
+
+
+class RawFilePassthroughTestCase(SimpleTestCase):
+    """A slot that accepts raw ``file`` bytes gets the bytes, not an adapter (ADR 0011)."""
+
+    def test_an_unknown_format_fits_a_file_slot_with_no_adapter(self):
+        component = _component(component_type=AIComponentType.DATASET, format="bin")
+        fits, adapters = component_service.slot_fit(
+            _slot("s", ["file"], role="input"), component, list(BUILTIN_ADAPTERS)
+        )
+        self.assertTrue(fits)
+        self.assertEqual(adapters, [])
+
+    def test_an_unknown_format_does_not_fit_a_records_slot(self):
+        component = _component(component_type=AIComponentType.DATASET, format="bin")
+        fits, adapters = component_service.slot_fit(
+            _slot("s", ["records"], role="input"), component, list(BUILTIN_ADAPTERS)
+        )
+        self.assertFalse(fits)
+        self.assertEqual(adapters, [])
+
+    def test_a_file_slot_gets_the_raw_passthrough_adapter_id(self):
+        component = _component(component_type=AIComponentType.DATASET, format="bin")
+        adapter, version, config = component_service.resolve_input_adapter(
+            _slot("s", ["file"], role="input"), component, None, None, list(BUILTIN_ADAPTERS)
+        )
+        self.assertEqual(adapter, "")
+        self.assertEqual(config, {})
+
+    def test_an_unknown_format_on_a_non_file_slot_is_a_clear_error(self):
+        component = _component(component_type=AIComponentType.DATASET, format="bin")
+        with self.assertRaises(ValueError) as ctx:
+            component_service.resolve_input_adapter(
+                _slot("s", ["records"], role="input"), component, None, None,
+                list(BUILTIN_ADAPTERS),
+            )
+        self.assertIn("no adapter for format", str(ctx.exception))
+        self.assertIn("bin", str(ctx.exception))
 
 
 class ValidateDataConfigTestCase(SimpleTestCase):

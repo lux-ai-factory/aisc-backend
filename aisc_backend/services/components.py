@@ -117,7 +117,8 @@ def resolve_data_adapter(
     (or ``*``); when ``accepts`` is given, its ``produces`` must intersect the slot's
     accepted value types. This is the data counterpart of
     :func:`resolve_endpoint_adapter`, so the form can show the auto-picked adapter
-    (``csv``, ``tsv``, ``parquet``, ``jsonl``, ``json``, ``onnx``, else ``file``).
+    (``csv``, ``tsv``, ``parquet``, ``onnx``; a custom package may add more). ADR 0011
+    trimmed the standard library; an unknown format resolves to ``None``.
     """
     if adapter_id:
         return data_adapter_class(adapter_id)
@@ -265,7 +266,13 @@ def slot_fit(slot, component: AIComponent, adapters: list[type]) -> tuple[bool, 
         slot,
         [a for a in adapters if issubclass(a, DataAdapter)],
     )
-    return bool(classes), [a.id for a in classes]
+    if classes:
+        return True, [a.id for a in classes]
+    # No adapter for the format: a slot that accepts raw "file" bytes gets a core
+    # passthrough (the bytes themselves), not an adapter (ADR 0011).
+    if "file" in accepts:
+        return True, []
+    return False, []
 
 
 def resolve_input_adapter(
@@ -293,6 +300,16 @@ def resolve_input_adapter(
     if chosen and adapter_ids and chosen not in adapter_ids:
         raise ValueError(
             f"adapter {chosen!r} does not fit component {component.name!r}"
+        )
+    if (
+        not fits
+        and component.component_type in (AIComponentType.DATASET, AIComponentType.MODEL)
+    ):
+        # A clear, user-visible failure instead of a silent raw-bytes fallback: no
+        # installed data adapter reads this format and the slot takes no raw file.
+        raise ValueError(
+            f"no adapter for format {component.format or 'unknown'!r} on component "
+            f"{component.name!r}; upload a supported format or choose a data adapter"
         )
     cls = next((a for a in adapters if getattr(a, "id", "") == chosen), None)
     if cls is not None and config is not None:
