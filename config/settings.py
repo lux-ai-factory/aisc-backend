@@ -341,7 +341,10 @@ CELERY_APP_NAME = env("CELERY_APP_NAME","celery_app")
 # already in the stack (the Celery result backend); without it, a per-process
 # cache is used. See aisc_backend/services/model_listing.py.
 MODEL_LISTING_CACHE_TTL = env.int("MODEL_LISTING_CACHE_TTL", 600)
-MODEL_LISTING_WORKER_TIMEOUT = env.int("MODEL_LISTING_WORKER_TIMEOUT", 180)
+#: The worker task's budget for one listing (the backend no longer blocks: a cold
+#: adapter build — venv + Chromium — takes minutes, so the UI polls a warming
+#: handle). Must exceed a cold build; the UI's poll timeout matches it.
+MODEL_LISTING_WORKER_TIMEOUT = env.int("MODEL_LISTING_WORKER_TIMEOUT", 900)
 _MODEL_LISTING_CACHE_URL = env("MODEL_LISTING_CACHE_URL", "") or REDIS_BACKEND_URL
 if _MODEL_LISTING_CACHE_URL:
     CACHES = {
