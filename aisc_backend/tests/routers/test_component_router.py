@@ -69,7 +69,7 @@ class ComponentRouterTestCase(TestCase):
         self.assertEqual(res.status_code, 404)
 
     async def test_update_component_typed_json_value(self):
-        comp = await self._component(AIComponentType.RESOURCE)
+        comp = await self._component(AIComponentType.DATASHAPE)
         res = await client.patch(
             f"/{comp.pid}",
             json={"name": "renamed", "json_value": {"reference": "urn:thing"}},

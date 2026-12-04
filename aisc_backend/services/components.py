@@ -246,8 +246,10 @@ def slot_fit(slot, component: AIComponent, adapters: list[type]) -> tuple[bool, 
     """Whether a component may fill a plugin slot, and with which adapters.
 
     One rule, from ``aisc_plugin_interface.adapters.compat`` (ADR 0009). A
-    datashape or resource component carries its own value, so it needs no adapter
-    and fits a slot that accepts ``json``/``resource`` directly.
+    datashape component carries its own value, so it needs no adapter and fits a
+    slot that accepts ``json`` directly. A reference model/dataset (format
+    ``hf``/``url``) fits through the data adapter that reads that format — e.g. a
+    plugin-shipped ``remote`` adapter (ADR 0012).
     """
     accepts = compat.accepts_of(slot)
     if component.component_type == AIComponentType.ENDPOINT:
@@ -259,8 +261,6 @@ def slot_fit(slot, component: AIComponent, adapters: list[type]) -> tuple[bool, 
         return bool(classes), [a.id for a in classes]
     if component.component_type == AIComponentType.DATASHAPE:
         return "json" in accepts, []
-    if component.component_type == AIComponentType.RESOURCE:
-        return "resource" in accepts, []
     classes = compat.data_slot_candidates(
         component.format or "",
         slot,

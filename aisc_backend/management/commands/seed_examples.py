@@ -284,12 +284,6 @@ class Command(BaseCommand):
             json_value=derived,
             data="",
         )
-        ensure(
-            "Reference",
-            component_type=AIComponentType.RESOURCE,
-            json_value={"value": "https://example.org/policy"},
-            data="",
-        )
         return created, updated
 
     def _ensure_plugins(self, project: Project) -> tuple[int, int]:

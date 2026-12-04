@@ -84,26 +84,16 @@ class SlotFitTestCase(SimpleTestCase):
         self.assertFalse(fits)
 
 
-class _HfOnnxAdapter(DataAdapter):
-    """A plugin-shipped reference adapter: reads a Hugging Face descriptor and
-    produces an ONNX session (the ONNX example's ``hf-onnx``, ADR 0009)."""
+class _RemoteAdapter(DataAdapter):
+    """A plugin-shipped reference adapter (the sibling ``aisc-plugin-example``'s
+    ``remote`` adapter, ADR 0012): reads an ``hf``/``url`` descriptor and produces
+    an ONNX session (or a table/records, when the slot wants those)."""
 
-    id = "hf-onnx"
-    label = "Hugging Face ONNX"
+    id = "remote"
+    label = "Remote (HF / URL)"
     version = "1"
-    reads = ("hf",)
-    produces = ("onnx-session",)
-
-    def load(self, source, produce):
-        return source
-
-
-class _UrlOnnxAdapter(DataAdapter):
-    id = "download-onnx"
-    label = "Download ONNX"
-    version = "1"
-    reads = ("url",)
-    produces = ("onnx-session",)
+    reads = ("hf", "url")
+    produces = ("onnx-session", "table", "records")
 
     def load(self, source, produce):
         return source
@@ -112,51 +102,64 @@ class _UrlOnnxAdapter(DataAdapter):
 class ReferenceAdapterTestCase(SimpleTestCase):
     def test_a_reference_hf_model_fits_an_onnx_slot(self):
         # A reference model carries format="hf" (not a file suffix); the
-        # plugin-shipped hf-onnx adapter produces onnx-session, which the slot
-        # accepts, so compat.data_fits selects it (ADR 0009).
+        # plugin-shipped remote adapter produces onnx-session, which the slot
+        # accepts, so compat.data_fits selects it (ADR 0009/0012).
         component = _component(
             component_type=AIComponentType.MODEL, format="hf",
             data="", json_value={"repo_id": "acme/onnx"},
         )
-        adapters = [*BUILTIN_ADAPTERS, _HfOnnxAdapter, _UrlOnnxAdapter]
+        adapters = [*BUILTIN_ADAPTERS, _RemoteAdapter]
         fits, ids = component_service.slot_fit(
             _slot("s", ["onnx-session"]), component, adapters
         )
         self.assertTrue(fits)
-        self.assertEqual(ids, ["hf-onnx"])
+        self.assertEqual(ids, ["remote"])
 
     def test_a_reference_url_model_fits_an_onnx_slot(self):
         component = _component(
             component_type=AIComponentType.MODEL, format="url",
             data="", json_value={"url": "https://example.test/model.onnx"},
         )
-        adapters = [*BUILTIN_ADAPTERS, _HfOnnxAdapter, _UrlOnnxAdapter]
+        adapters = [*BUILTIN_ADAPTERS, _RemoteAdapter]
         fits, ids = component_service.slot_fit(
             _slot("s", ["onnx-session"]), component, adapters
         )
         self.assertTrue(fits)
-        self.assertEqual(ids, ["download-onnx"])
+        self.assertEqual(ids, ["remote"])
+
+    def test_a_reference_dataset_fits_a_records_slot(self):
+        # The same adapter serves a remote dataset (it also produces table/records).
+        component = _component(
+            component_type=AIComponentType.DATASET, format="url",
+            data="", json_value={"url": "https://example.test/data.csv"},
+        )
+        adapters = [*BUILTIN_ADAPTERS, _RemoteAdapter]
+        fits, ids = component_service.slot_fit(
+            _slot("s", ["records"], role="input"), component, adapters
+        )
+        self.assertTrue(fits)
+        self.assertEqual(ids, ["remote"])
 
     def test_resolve_input_adapter_picks_the_reference_adapter(self):
         component = _component(
             component_type=AIComponentType.MODEL, format="hf",
             data="", json_value={"repo_id": "acme/onnx"},
         )
-        adapters = [*BUILTIN_ADAPTERS, _HfOnnxAdapter, _UrlOnnxAdapter]
+        adapters = [*BUILTIN_ADAPTERS, _RemoteAdapter]
         adapter, version, config = component_service.resolve_input_adapter(
             _slot("s", ["onnx-session"]), component, None, None, adapters
         )
-        self.assertEqual(adapter, "hf-onnx")
+        self.assertEqual(adapter, "remote")
         self.assertEqual(version, "1")
         self.assertEqual(config, {})
 
     def test_an_exact_reads_match_wins_for_a_reference_format(self):
         with patch.object(
             component_service, "installed_adapters",
-            return_value=[*BUILTIN_ADAPTERS, _HfOnnxAdapter, _UrlOnnxAdapter],
+            return_value=[*BUILTIN_ADAPTERS, _RemoteAdapter],
         ):
-            self.assertEqual(component_service.resolve_data_adapter("url").id, "download-onnx")
-            self.assertEqual(component_service.resolve_data_adapter("hf").id, "hf-onnx")
+            self.assertEqual(component_service.resolve_data_adapter("url").id, "remote")
+            self.assertEqual(component_service.resolve_data_adapter("hf").id, "remote")
             # ADR 0011 removed the `*` raw-file fallback: an unknown format is None.
             self.assertIsNone(component_service.resolve_data_adapter("kv"))
 

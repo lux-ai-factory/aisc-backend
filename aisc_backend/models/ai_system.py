@@ -8,13 +8,13 @@ class AIComponentType(models.TextChoices):
 
     There is no ``llm`` type: an LLM is an endpoint with the ``openai`` adapter.
     Historical migrations still name the string (0043 converts old ``llm`` rows to
-    ``endpoint``); new rows never use it.
+    ``endpoint``); new rows never use it. There is no ``resource`` type either
+    (ADR 0012): a generic reference is a data-adapter concern, not a component kind.
     """
 
     DATASET = "dataset", "Dataset"
     MODEL = "model", "Model / file-backed artifact"
     DATASHAPE = "datashape", "DataShape (derived from a dataset)"
-    RESOURCE = "resource", "Resource / generic reference"
     ENDPOINT = "endpoint", "Endpoint"
 
 
@@ -42,10 +42,10 @@ class AIComponent(HasData):
     """Everything a run can use, as one model (ADR 0009).
 
     File components (``dataset``, ``model``) carry a stored artifact (the
-    ``HasData`` fields); ``datashape`` carries its derived document and
-    ``resource`` its reference in ``json_value``; an ``endpoint`` carries a URL, a
-    protocol, an adapter id/version and that adapter's config as JSON, with its key
-    in the project's secret store (``secret_key`` names it, never its value).
+    ``HasData`` fields); ``datashape`` carries its derived document and an
+    ``endpoint`` carries a URL, a protocol, an adapter id/version and that
+    adapter's config as JSON, with its key in the project's secret store
+    (``secret_key`` names it, never its value).
 
     A component belongs to a project, and optionally to the project's ``AISystem``
     (a project-level endpoint — a judge, the AI assistant's model — has no system).
@@ -70,8 +70,8 @@ class AIComponent(HasData):
         "self", related_name="derived_datashapes", on_delete=models.SET_NULL,
         null=True, blank=True,
     )
-    # Type-specific configuration for datashape (the document), resource (a
-    # reference) and, on migration, an old llm's config.
+    # Type-specific configuration for datashape (the document) and, on migration,
+    # an old llm's config.
     json_value = models.JSONField(blank=True, default=dict)
 
     # endpoint components (ADR 0009): a URL, a protocol and an adapter.
