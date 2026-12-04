@@ -358,7 +358,7 @@ class ProjectComponentRouterTestCase(TestCase):
             "derived_at": "2026-01-01T00:00:00Z",
             "row_count": 5,
             "features": [
-                {"name": "a", "dtype": "int64", "semantic_type": "numeric", "role": "feature", "null_count": 0, "unique_count": 3},
+                {"name": "a", "dtype": "int64", "semantic_type": "numeric", "role": "feature", "null_count": 0, "unique_count": 3, "samples": [1, 2, 3]},
                 {"name": "b", "dtype": "object", "semantic_type": "categorical", "role": "feature", "null_count": 0, "unique_count": 2},
             ],
         }
@@ -372,6 +372,7 @@ class ProjectComponentRouterTestCase(TestCase):
         self.assertEqual(a["semantic_type"], "categorical")
         self.assertEqual(a["role"], "target")
         self.assertEqual(a["dtype"], "int64")  # a derived field the edit did not touch
+        self.assertEqual(a["samples"], [1, 2, 3])  # a read-only sample, kept on edit
         self.assertEqual(b["semantic_type"], "categorical")  # unedited feature unchanged
 
     async def test_create_datashape_stores_a_complete_document(self):

@@ -113,6 +113,9 @@ class DeriveDatashapeAdapterTestCase(TestCase):
         self.assertEqual(result["source_format"], "tsv")
         self.assertEqual([f["name"] for f in result["features"]], ["a", "b"])
         self.assertEqual(result["row_count"], 2)
+        # Example values per feature (ADR 0013).
+        self.assertEqual(result["features"][0]["samples"], [1, 2])
+        self.assertEqual(result["features"][1]["samples"], ["x", "y"])
 
     async def test_a_url_origin_derives_on_the_worker(self):
         component = self._component(
