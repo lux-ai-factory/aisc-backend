@@ -18,6 +18,7 @@ celery: Celery = Celery(
 RUN_EVAL_TASK = "aisc_eval.dispatch.run_evaluation"
 RUN_PLUGIN_TASK = "aisc_eval.celery_tasks.run_plugin"
 LIST_MODELS_TASK = "aisc_eval.celery_tasks.list_models"
+DERIVE_DATASHAPE_TASK = "aisc_eval.celery_tasks.derive_datashape"
 
 
 async def run_evaluation(evaluation_uuid: uuid.UUID):
@@ -62,6 +63,31 @@ async def get_list_models_result(job_id: str) -> dict | None:
             return None
 
     return await sync_to_async(_result)()
+
+
+async def derive_datashape(spec: dict, timeout: float) -> dict | None:
+    """Derive a remote data shape on the eval worker and wait for the result.
+
+    The backend cannot run a plugin-shipped/remote adapter (its dependencies are
+    on the worker), so it dispatches here and blocks up to ``timeout`` seconds
+    (ADR 0012). Returns the task result dict, or ``None`` on a timeout/broker
+    error. The task itself never raises: a failure is ``{"datashape": None,
+    "error": ...}``.
+    """
+    from asgiref.sync import sync_to_async
+
+    async_result = celery.send_task(DERIVE_DATASHAPE_TASK, args=[spec])
+
+    def _wait() -> dict | None:
+        try:
+            result = AsyncResult(async_result.id, app=celery).get(
+                timeout=timeout, propagate=False
+            )
+            return result if isinstance(result, dict) else None
+        except Exception:  # noqa: BLE001 - a timeout/broker hiccup is not fatal
+            return None
+
+    return await sync_to_async(_wait)()
 
 
 async def get_evaluation_tasks_status(task_pid: uuid.UUID) -> dict[str, TaskProgress]:

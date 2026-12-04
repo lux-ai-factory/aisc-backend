@@ -345,6 +345,9 @@ MODEL_LISTING_CACHE_TTL = env.int("MODEL_LISTING_CACHE_TTL", 600)
 #: adapter build — venv + Chromium — takes minutes, so the UI polls a warming
 #: handle). Must exceed a cold build; the UI's poll timeout matches it.
 MODEL_LISTING_WORKER_TIMEOUT = env.int("MODEL_LISTING_WORKER_TIMEOUT", 900)
+#: How long the backend waits for the eval worker to derive a remote data shape
+#: before giving up (the request is synchronous; ADR 0012).
+DATASHAPE_WORKER_TIMEOUT = env.int("DATASHAPE_WORKER_TIMEOUT", 120)
 _MODEL_LISTING_CACHE_URL = env("MODEL_LISTING_CACHE_URL", "") or REDIS_BACKEND_URL
 if _MODEL_LISTING_CACHE_URL:
     CACHES = {

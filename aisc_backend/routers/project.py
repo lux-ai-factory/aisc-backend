@@ -1,13 +1,14 @@
+import base64
+import json
 import uuid
 from typing import Any
 
-from pathlib import Path
 from aisc_backend.repositories import file_repository
 from aisc_backend.services.feature_derivation import derive_features
 from aisc_backend.utils.encryption import decrypt_value
 from aisc_plugin_interface import ModelListingError, list_openai_models
 from aisc_plugin_interface.adapters import Secret
-from config.settings import MODEL_LISTING_SSL_VERIFY
+from config.settings import DATASHAPE_WORKER_TIMEOUT, MODEL_LISTING_SSL_VERIFY
 
 from asgiref.sync import sync_to_async
 from django.db import transaction
@@ -236,21 +237,53 @@ async def get_project_tasks(request, pid: uuid.UUID):
 
 
 async def derive_datashape(source_dataset: AIComponent) -> dict:
-    """Best-effort derivation of a full data shape from a dataset component."""
+    """Best-effort derivation of a full data shape from a dataset component.
+
+    The resolved data adapter produces the table (ADR 0012): a local/builtin
+    format runs in-process (csv/tsv/parquet); a remote reference or a
+    plugin-shipped adapter runs on the eval worker (which has its dependencies).
+    """
     try:
+        cls = component_service.resolve_data_adapter(
+            source_dataset.format or "",
+            source_dataset.adapter or None,
+            accepts={"table", "records"},
+        )
+        if cls is None:
+            return {}
+        install_target = component_service.adapter_install_target(getattr(cls, "id", ""))
+        if install_target is None and source_dataset.data:
+            # A builtin adapter (csv/tsv/parquet): run it in-process.
+            content = _dataset_source_bytes(source_dataset)
+            table = cls(source_dataset.adapter_config or {}).load(content, "table")
+            return derive_features(table, str(source_dataset.pid), source_dataset.format or "")
+        # A reference or a plugin-shipped adapter: the worker runs it (its deps).
+        spec = {
+            "adapter": getattr(cls, "id", "") or "",
+            "module": (install_target or {}).get("module", ""),
+            "class": (install_target or {}).get("class_name", ""),
+            "config": source_dataset.adapter_config or {},
+            "install_target": install_target,
+            "source_b64": base64.b64encode(_dataset_source_bytes(source_dataset)).decode("ascii"),
+            "source_format": source_dataset.format or "",
+            "source_dataset_pid": str(source_dataset.pid),
+            "timeout_s": DATASHAPE_WORKER_TIMEOUT,
+        }
+        result = await celery_service.derive_datashape(spec, DATASHAPE_WORKER_TIMEOUT)
+        return (result or {}).get("datashape") or {}
+    except Exception:
+        return {}
+
+
+def _dataset_source_bytes(source_dataset: AIComponent) -> bytes:
+    """The bytes a data adapter reads: the stored file, or the reference descriptor."""
+    if source_dataset.data:
         response = file_repository.get_object(
             bucket_name=StorageContainer.Datasets, object_name=source_dataset.data
         )
-        file_content = response["Body"].read()
-        suffix = Path(source_dataset.data).suffix.lower()
-        fmt = suffix.removeprefix(".")
-        if fmt not in ("csv", "parquet") or not source_dataset.data:
-            return {}
-        if not response:
-            return {}
-        return derive_features(file_content, fmt, str(source_dataset.pid))
-    except Exception:
-        return {}
+        return response["Body"].read()
+    descriptor = source_dataset.json_value or source_dataset.adapter_config or {}
+    return json.dumps(dict(descriptor)).encode("utf-8")
 
 
 #: Feature fields a user may edit on a derived data shape; the rest (name, dtype,

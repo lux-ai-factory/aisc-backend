@@ -6,8 +6,15 @@ from ninja.testing import TestAsyncClient
 from aisc_backend.models import AIComponent, AIComponentType
 from aisc_backend.models.ai_system import AISystem
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
+from aisc_backend.repositories import file_repository
 from aisc_backend.repositories.project_repository import ProjectRepository
+from aisc_backend.routers.project import derive_datashape
 from aisc_backend.routers.project_config import router
+from aisc_backend.services import celery_service
+from aisc_backend.services import components as component_service
+from aisc_plugin_interface.adapters import BUILTIN_ADAPTERS
+
+import io
 
 client = TestAsyncClient(router)
 project_repository = ProjectRepository()
@@ -70,3 +77,65 @@ class DeriveFeaturesRouterTestCase(TestCase):
             self.assertEqual(res.status_code, 200, res.text)
             self.assertEqual(res.data["source_format"], "csv")
             self.assertEqual(len(res.data["features"]), 2)
+
+
+class _FakeRemoteAdapter:
+    id = "remote"
+
+    def __init__(self, config=None):
+        self.config = config or {}
+
+    def load(self, source, produce):
+        return []
+
+
+class DeriveDatashapeAdapterTestCase(TestCase):
+    """Derivation runs the resolved data adapter (ADR 0012): in-process for a
+    builtin format, on the worker for a remote reference."""
+
+    def _component(self, **fields):
+        defaults = dict(name="ds", description="", data="")
+        defaults.update(fields)
+        return AIComponent(**defaults)
+
+    async def test_a_local_builtin_format_runs_the_adapter_in_process(self):
+        # `tsv` is a builtin format now supported (the old path was csv/parquet).
+        component = self._component(
+            component_type=AIComponentType.DATASET, format="tsv", data="ds.tsv",
+        )
+        content = b"a\tb\n1\tx\n2\ty\n"
+        with patch.object(component_service, "installed_adapters", return_value=list(BUILTIN_ADAPTERS)), \
+             patch.object(file_repository, "get_object", return_value={"Body": io.BytesIO(content)}):
+            result = await derive_datashape(component)
+
+        self.assertEqual(result["source_format"], "tsv")
+        self.assertEqual([f["name"] for f in result["features"]], ["a", "b"])
+        self.assertEqual(result["row_count"], 2)
+
+    async def test_a_remote_reference_derives_on_the_worker(self):
+        component = self._component(
+            component_type=AIComponentType.DATASET, format="url", adapter="remote",
+            json_value={"url": "https://example.test/d.csv"},
+        )
+        expected = {
+            "version": 1,
+            "source_dataset_pid": "pid",
+            "source_format": "url",
+            "row_count": 1,
+            "features": [
+                {"name": "x", "dtype": "int64", "semantic_type": "numeric", "role": "feature"}
+            ],
+        }
+        with patch.object(component_service, "resolve_data_adapter", return_value=_FakeRemoteAdapter), \
+             patch.object(component_service, "adapter_install_target", return_value={
+                 "package": "aisc-plugin-example", "version": "0.3.1",
+                 "module": "m", "class_name": "RemoteDataAdapter",
+             }), \
+             patch.object(celery_service, "derive_datashape", return_value={"datashape": expected}) as worker:
+            result = await derive_datashape(component)
+
+        self.assertEqual(result, expected)
+        worker.assert_called_once()
+        spec = worker.call_args.args[0]
+        self.assertEqual(spec["adapter"], "remote")
+        self.assertEqual(spec["source_format"], "url")

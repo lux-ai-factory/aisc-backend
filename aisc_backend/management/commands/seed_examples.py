@@ -274,8 +274,10 @@ class Command(BaseCommand):
             data="",
             json_value={"repo_id": HF_ONNX_REPO, "filename": HF_ONNX_FILE},
         )
+        import pandas as pd
+
         derived = derive_features(
-            (resources / "commute_testing_data.csv").read_bytes(), "csv", str(dataset.pid)
+            pd.read_csv(resources / "commute_testing_data.csv"), str(dataset.pid), "csv"
         )
         ensure(
             "Test datashape",
