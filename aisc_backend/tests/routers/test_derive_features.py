@@ -79,8 +79,10 @@ class DeriveFeaturesRouterTestCase(TestCase):
             self.assertEqual(len(res.data["features"]), 2)
 
 
-class _FakeRemoteAdapter:
-    id = "remote"
+class _FakeFormatAdapter:
+    id = "arrow"
+    reads = ("arrow",)
+    produces = ("table", "records")
 
     def __init__(self, config=None):
         self.config = config or {}
@@ -90,8 +92,8 @@ class _FakeRemoteAdapter:
 
 
 class DeriveDatashapeAdapterTestCase(TestCase):
-    """Derivation runs the resolved data adapter (ADR 0012): in-process for a
-    builtin format, on the worker for a remote reference."""
+    """Derivation materialises the origin then runs the format adapter (ADR 0013):
+    in-process for an uploaded builtin format, on the worker otherwise."""
 
     def _component(self, **fields):
         defaults = dict(name="ds", description="", data="")
@@ -112,30 +114,49 @@ class DeriveDatashapeAdapterTestCase(TestCase):
         self.assertEqual([f["name"] for f in result["features"]], ["a", "b"])
         self.assertEqual(result["row_count"], 2)
 
-    async def test_a_remote_reference_derives_on_the_worker(self):
+    async def test_a_url_origin_derives_on_the_worker(self):
         component = self._component(
-            component_type=AIComponentType.DATASET, format="url", adapter="remote",
-            json_value={"url": "https://example.test/d.csv"},
+            component_type=AIComponentType.DATASET, source="url", format="csv",
+            url="https://example.test/d.csv",
         )
         expected = {
             "version": 1,
             "source_dataset_pid": "pid",
-            "source_format": "url",
+            "source_format": "csv",
             "row_count": 1,
             "features": [
                 {"name": "x", "dtype": "int64", "semantic_type": "numeric", "role": "feature"}
             ],
         }
-        with patch.object(component_service, "resolve_data_adapter", return_value=_FakeRemoteAdapter), \
-             patch.object(component_service, "adapter_install_target", return_value={
-                 "package": "aisc-plugin-example", "version": "0.3.1",
-                 "module": "m", "class_name": "RemoteDataAdapter",
-             }), \
+        with patch.object(component_service, "installed_adapters", return_value=list(BUILTIN_ADAPTERS)), \
+             patch("aisc_backend.routers.project.model_listing.encrypted_secret_for", return_value=None), \
              patch.object(celery_service, "derive_datashape", return_value={"datashape": expected}) as worker:
             result = await derive_datashape(component)
 
         self.assertEqual(result, expected)
         worker.assert_called_once()
         spec = worker.call_args.args[0]
-        self.assertEqual(spec["adapter"], "remote")
-        self.assertEqual(spec["source_format"], "url")
+        self.assertEqual(spec["source"], "url")
+        self.assertEqual(spec["url"], "https://example.test/d.csv")
+        self.assertEqual(spec["adapter"], "csv")
+        self.assertEqual(spec["source_format"], "csv")
+
+    async def test_a_plugin_shipped_format_derives_on_the_worker(self):
+        component = self._component(
+            component_type=AIComponentType.DATASET, source="upload", format="arrow", data="ds.arrow",
+        )
+        expected = {"version": 1, "source_dataset_pid": "pid", "source_format": "arrow",
+                    "row_count": 0, "features": []}
+        with patch.object(component_service, "resolve_data_adapter", return_value=_FakeFormatAdapter), \
+             patch.object(component_service, "adapter_install_target", return_value={
+                 "package": "aisc-plugin-example", "version": "0.3.1",
+                 "module": "m", "class_name": "ArrowDataAdapter",
+             }), \
+             patch.object(file_repository, "get_object", return_value={"Body": io.BytesIO(b"x")}), \
+             patch.object(celery_service, "derive_datashape", return_value={"datashape": expected}) as worker:
+            result = await derive_datashape(component)
+
+        self.assertEqual(result, expected)
+        spec = worker.call_args.args[0]
+        self.assertEqual(spec["source"], "upload")
+        self.assertTrue(spec["source_b64"])

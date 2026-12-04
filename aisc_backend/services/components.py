@@ -377,6 +377,7 @@ async def component_row(component: AIComponent) -> dict:
         "description": component.description or "",
         "component_type": component.component_type,
         "format": component.format or "",
+        "source": component.source or "upload",
         "data": component.data or "",
         "file_size": component.file_size,
         "json_value": component.json_value or {},

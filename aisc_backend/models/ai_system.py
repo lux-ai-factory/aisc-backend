@@ -18,6 +18,18 @@ class AIComponentType(models.TextChoices):
     ENDPOINT = "endpoint", "Endpoint"
 
 
+class AIComponentSource(models.TextChoices):
+    """Where a data component's bytes come from (ADR 0013).
+
+    An ``upload`` stores an artifact (``data``); a ``url`` downloads the bytes at
+    run time from ``url`` (with an optional ``secret_key`` bearer token). The
+    origin is independent of the format adapter.
+    """
+
+    UPLOAD = "upload", "Uploaded file"
+    URL = "url", "Remote URL"
+
+
 class AISystem(Base):
     """The assessed AI product/system. A project has exactly one of these.
 
@@ -42,10 +54,11 @@ class AIComponent(HasData):
     """Everything a run can use, as one model (ADR 0009).
 
     File components (``dataset``, ``model``) carry a stored artifact (the
-    ``HasData`` fields); ``datashape`` carries its derived document and an
-    ``endpoint`` carries a URL, a protocol, an adapter id/version and that
-    adapter's config as JSON, with its key in the project's secret store
-    (``secret_key`` names it, never its value).
+    ``HasData`` fields) or, when ``source`` is ``url``, a remote ``url`` (with an
+    optional ``secret_key`` token) the worker downloads at run time; ``datashape``
+    carries its derived document and an ``endpoint`` carries a URL, a protocol, an
+    adapter id/version and that adapter's config as JSON, with its key in the
+    project's secret store (``secret_key`` names it, never its value).
 
     A component belongs to a project, and optionally to the project's ``AISystem``
     (a project-level endpoint — a judge, the AI assistant's model — has no system).
@@ -63,6 +76,14 @@ class AIComponent(HasData):
     )
     #: For a file component, the format derived from the stored name's suffix.
     format = models.CharField(max_length=32, blank=True, default="")
+    #: Where a data component's bytes come from (ADR 0013): an uploaded artifact
+    #: (``data``) or a remote ``url`` (with an optional ``secret_key`` token). The
+    #: origin is independent of the format adapter.
+    source = models.CharField(
+        max_length=16,
+        choices=AIComponentSource.choices,
+        default=AIComponentSource.UPLOAD,
+    )
 
     # datashape components: which dataset component they were derived from,
     # plus the derived datashape document.

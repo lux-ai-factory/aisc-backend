@@ -30,7 +30,7 @@ from aisc_backend.auth.membership import InvalidMembership, validate_role
 from aisc_backend.repositories.membership_repository import MembershipRepository
 
 from aisc_evaluation.models import EvaluationStatus
-from aisc_backend.models import AIComponent, AIComponentType, Project, ProjectStatus
+from aisc_backend.models import AIComponent, AIComponentSource, AIComponentType, Project, ProjectStatus
 from aisc_backend.models.common import StorageContainer
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_backend.repositories.ai_component_repository import AISystemRepository, AIComponentRepository
@@ -239,9 +239,9 @@ async def get_project_tasks(request, pid: uuid.UUID):
 async def derive_datashape(source_dataset: AIComponent) -> dict:
     """Best-effort derivation of a full data shape from a dataset component.
 
-    The resolved data adapter produces the table (ADR 0012): a local/builtin
-    format runs in-process (csv/tsv/parquet); a remote reference or a
-    plugin-shipped adapter runs on the eval worker (which has its dependencies).
+    The resolved data adapter produces the table (ADR 0013): an uploaded/builtin
+    format runs in-process (csv/tsv/parquet); a ``url`` origin or a plugin-shipped
+    adapter runs on the eval worker (which downloads the URL and has the deps).
     """
     try:
         cls = component_service.resolve_data_adapter(
@@ -252,19 +252,28 @@ async def derive_datashape(source_dataset: AIComponent) -> dict:
         if cls is None:
             return {}
         install_target = component_service.adapter_install_target(getattr(cls, "id", ""))
-        if install_target is None and source_dataset.data:
-            # A builtin adapter (csv/tsv/parquet): run it in-process.
+        is_url = (source_dataset.source or "upload") == "url"
+        if not is_url and install_target is None and source_dataset.data:
+            # An uploaded builtin format (csv/tsv/parquet): run it in-process.
             content = _dataset_source_bytes(source_dataset)
             table = cls(source_dataset.adapter_config or {}).load(content, "table")
             return derive_features(table, str(source_dataset.pid), source_dataset.format or "")
-        # A reference or a plugin-shipped adapter: the worker runs it (its deps).
+        # A url origin or a plugin-shipped adapter: the worker runs it (its deps).
         spec = {
+            "source": "url" if is_url else "upload",
+            "url": source_dataset.url or "",
+            "secret_encrypted_value": (
+                await model_listing.encrypted_secret_for(source_dataset) if is_url else None
+            ),
             "adapter": getattr(cls, "id", "") or "",
             "module": (install_target or {}).get("module", ""),
             "class": (install_target or {}).get("class_name", ""),
             "config": source_dataset.adapter_config or {},
             "install_target": install_target,
-            "source_b64": base64.b64encode(_dataset_source_bytes(source_dataset)).decode("ascii"),
+            "source_b64": (
+                "" if is_url
+                else base64.b64encode(_dataset_source_bytes(source_dataset)).decode("ascii")
+            ),
             "source_format": source_dataset.format or "",
             "source_dataset_pid": str(source_dataset.pid),
             "timeout_s": DATASHAPE_WORKER_TIMEOUT,
@@ -276,14 +285,11 @@ async def derive_datashape(source_dataset: AIComponent) -> dict:
 
 
 def _dataset_source_bytes(source_dataset: AIComponent) -> bytes:
-    """The bytes a data adapter reads: the stored file, or the reference descriptor."""
-    if source_dataset.data:
-        response = file_repository.get_object(
-            bucket_name=StorageContainer.Datasets, object_name=source_dataset.data
-        )
-        return response["Body"].read()
-    descriptor = source_dataset.json_value or source_dataset.adapter_config or {}
-    return json.dumps(dict(descriptor)).encode("utf-8")
+    """The stored artifact's bytes for an uploaded data component."""
+    response = file_repository.get_object(
+        bucket_name=StorageContainer.Datasets, object_name=source_dataset.data
+    )
+    return response["Body"].read()
 
 
 #: Feature fields a user may edit on a derived data shape; the rest (name, dtype,
@@ -428,6 +434,7 @@ async def create_project_component(request, pid: uuid.UUID, data: AIComponentInS
         name=data.name,
         description=data.description or "",
         component_type=data.component_type or AIComponentType.MODEL,
+        source=data.source or AIComponentSource.UPLOAD,
         source_dataset=source_dataset,
         json_value=json_value,
         system=system,

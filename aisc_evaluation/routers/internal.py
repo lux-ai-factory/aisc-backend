@@ -15,7 +15,7 @@ from aisc_evaluation.models import Evaluation, EvaluationStatus, Observation, Me
 from aisc_evaluation.models import EvaluationInput, EvaluationPlugin
 from aisc_evaluation.models import Artifact
 from aisc_backend.models.common import StorageContainer
-from aisc_backend.models.ai_system import AIComponentType
+from aisc_backend.models.ai_system import AIComponentSource, AIComponentType
 from aisc_backend.repositories import file_repository
 from aisc_backend.repositories.base_repository import BaseRepository
 from aisc_evaluation.repositories.evaluation_repository import EvaluationRepository
@@ -66,6 +66,9 @@ class EvaluationPluginInputSchema(Schema):
     name: str
     component_type: str
     data: str
+    #: A data component's origin (ADR 0013): ``upload`` (the dispatched bytes) or
+    #: ``url`` (the worker downloads ``url`` with the optional ``secret_key`` token).
+    source: str = "upload"
     #: A reference model/dataset's source format (``"hf"``/``"url"``); empty for a
     #: file-backed input. The worker resolves the adapter at dispatch, but the
     #: format describes the reference's shape to the run.
@@ -170,6 +173,7 @@ async def get_evaluation_inputs(request, evaluation_pid: uuid.UUID):
                 name=inp.name,
                 component_type=component.component_type,
                 data=component.data,
+                source=component.source or "upload",
                 format=component.format or "",
                 json_value=component.json_value,
                 value=inp.value,
@@ -191,6 +195,11 @@ async def get_evaluation_inputs(request, evaluation_pid: uuid.UUID):
                 ]
                 entry.floor_hosts = allowed_hosts.floor_hosts()
                 entry.stack_hosts = sorted(allowed_hosts.stack_hosts())
+            elif component.source == AIComponentSource.URL:
+                # A remote data component: the worker downloads `url` at run time
+                # with the (encrypted) bearer token, decrypted at the point of use.
+                entry.url = component.url or ""
+                entry.secret_encrypted_value = await _encrypted_secret(component)
             entries.append(entry)
         result[str(evaluation_plugin.pid)] = entries
     return result

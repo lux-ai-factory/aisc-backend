@@ -28,8 +28,8 @@ class AIComponentOutSchema(ModelSchema):
         model = AIComponent
         fields = [
             "pid", "name", "description", "component_type", "data", "file_size",
-            "json_value", "format", "url", "protocol", "adapter", "adapter_version",
-            "adapter_config", "preset", "secret_key",
+            "json_value", "format", "source", "url", "protocol", "adapter",
+            "adapter_version", "adapter_config", "preset", "secret_key",
         ]
 
 
@@ -46,8 +46,10 @@ class AIComponentInSchema(Schema):
     component_type: str | None = None
     source_dataset_pid: uuid.UUID | None = None
     json_value: dict | None = None
-    #: A reference model/dataset declares its source format (``"hf"``/``"url"``);
-    #: a file-backed one gets its format from the uploaded file's suffix.
+    #: A data component's origin (ADR 0013): ``upload`` (the stored artifact) or
+    #: ``url`` (the worker downloads ``url`` at run time).
+    source: str | None = None
+    #: A data component's format (csv/tsv/parquet/onnx/…); never hf/url.
     format: str | None = None
 
     # endpoint components
