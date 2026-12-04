@@ -9,7 +9,7 @@ from aisc_backend.repositories import file_repository
 from aisc_backend.services.feature_derivation import derive_features
 from aisc_backend.utils.encryption import decrypt_value
 from aisc_plugin_interface import ModelListingError, list_openai_models
-from aisc_plugin_interface.adapters import Secret
+from aisc_plugin_interface.adapters import Secret, SourceContext
 from config.settings import DATASHAPE_WORKER_TIMEOUT, MODEL_LISTING_SSL_VERIFY
 
 from asgiref.sync import sync_to_async
@@ -266,6 +266,7 @@ async def derive_datashape(source_dataset: AIComponent) -> dict:
         spec = {
             "source": source_id,
             "source_config": source_dataset.source_config or {},
+            "component_type": source_dataset.component_type,
             "source_module": (source_target or {}).get("module", ""),
             "source_class": (source_target or {}).get("class_name", ""),
             "secret_encrypted_value": await model_listing.encrypted_secret_for(source_dataset),
@@ -412,6 +413,8 @@ class ValidateSourceIn(Schema):
     #: The source-adapter id and its descriptor (ADR 0014).
     source: str
     source_config: dict = Field(default_factory=dict)
+    #: The component's Type, context the source may need (e.g. HF model vs dataset).
+    component_type: str = ""
     #: A typed token or a stored project secret's key (never both required).
     secret: str | None = None
     secret_key: str | None = None
@@ -450,7 +453,10 @@ async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
     if cls is None:
         raise HttpError(400, f"Unknown source {data.source!r}")
     source = cls(data.source_config or {})
-    url = source.url_for(data.source_config or {})
+    # The component kind is context (never a source field): a source that maps to a
+    # namespaced location builds the right URL from it (e.g. HF model vs dataset).
+    context = SourceContext(component_type=data.component_type or "")
+    url = source.url_for(data.source_config or {}, context=context)
     fmt = _format_from_url(url) if url else None
     if not url:
         return ValidateSourceOut(exists=True, status=None, format=None, error=None)

@@ -83,3 +83,32 @@ class ValidateSourceTestCase(TestCase):
             json={"source": "nope", "source_config": {}},
         )
         self.assertEqual(res.status_code, 400)
+
+    async def test_the_component_kind_is_passed_to_url_for_as_context(self):
+        # The component Type is context to the source (never a source field): a
+        # source that maps to a namespaced location builds the right URL from it.
+        from aisc_plugin_interface.adapters import SourceAdapter
+
+        seen = {}
+
+        class _Typed(SourceAdapter):
+            id = "typed"
+
+            def url_for(self, descriptor, *, context=None):
+                seen["context"] = context
+                return "https://x/y.csv"
+
+            def fetch(self, descriptor, secret, *, context=None):
+                return b""
+
+        project = await owned_project()
+        with patch(
+            "aisc_backend.routers.project.component_service.source_adapter_class",
+            return_value=_Typed,
+        ), patch("aisc_backend.routers.project.httpx.head", return_value=_Response(200)):
+            res = await client.post(
+                f"/{project.pid}/sources/validate",
+                json={"source": "typed", "source_config": {}, "component_type": "dataset"},
+            )
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(seen["context"].component_type, "dataset")
