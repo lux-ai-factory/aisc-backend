@@ -1,5 +1,5 @@
-"""A data component's origin (ADR 0013): the ``source`` column and the migration
-that converts references to a ``url`` origin."""
+"""A data component's origin (ADR 0014): the ``source`` column + ``source_config``,
+and the migrations that convert a ``url`` origin to the ``http`` source."""
 import importlib
 from unittest.mock import AsyncMock, patch
 
@@ -13,32 +13,28 @@ class ComponentSourceModelTestCase(SimpleTestCase):
     def test_source_defaults_to_upload(self):
         self.assertEqual(AIComponent(name="c").source, AIComponentSource.UPLOAD)
 
-    def test_source_choices(self):
-        self.assertEqual(
-            {value for value, _ in AIComponentSource.choices}, {"upload", "url"}
-        )
+    def test_builtin_source_ids(self):
+        self.assertEqual(AIComponentSource.UPLOAD, "upload")
+        self.assertEqual(AIComponentSource.HTTP, "http")
 
-    async def test_component_row_reports_the_source(self):
+    async def test_component_row_reports_the_source_and_config(self):
         component = AIComponent(
             name="c", description="", data="", component_type=AIComponentType.DATASET,
-            format="csv", source=AIComponentSource.URL, url="https://example.test/d.csv",
+            format="csv", source="http", source_config={"url": "https://example.test/d.csv"},
         )
         with patch.object(component_service, "resolve_data_adapter", return_value=None), \
              patch.object(component_service.secrets, "component_key_set", new=AsyncMock(return_value=False)), \
              patch.object(component_service.secrets, "secret_header_names", new=AsyncMock(return_value=[])):
             row = await component_service.component_row(component)
-        self.assertEqual(row["source"], "url")
-        self.assertEqual(row["url"], "https://example.test/d.csv")
+        self.assertEqual(row["source"], "http")
+        self.assertEqual(row["source_config"], {"url": "https://example.test/d.csv"})
 
 
 class ComponentSourceMigrationTestCase(SimpleTestCase):
-    def _migration(self):
-        return importlib.import_module(
+    def test_extension_from_filename_and_url(self):
+        migration = importlib.import_module(
             "aisc_backend.migrations.0048_add_component_source"
         )
-
-    def test_extension_from_filename_and_url(self):
-        migration = self._migration()
         self.assertEqual(migration._extension("model.onnx"), "onnx")
         self.assertEqual(migration._extension("https://example.test/a/b.csv?x=1"), "csv")
         self.assertEqual(migration._extension("https://example.test/no-ext"), "")

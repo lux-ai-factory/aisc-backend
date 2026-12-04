@@ -24,6 +24,7 @@ from aisc_plugin_interface.adapters import (
     DataAdapter,
     EndpointAdapter,
     Secret,
+    SourceAdapter,
     Turn,
     compat,
     preset as get_preset,
@@ -98,6 +99,36 @@ def data_adapter_class(adapter_id: str) -> type[DataAdapter] | None:
         for version, entry in versions.items():
             for manifest in entry.get("adapters", []):
                 if manifest.get("id") == adapter_id and manifest.get("kind") == "data":
+                    try:
+                        return plugin_loader.load_adapter(package, version, adapter_id)
+                    except Exception:
+                        return None
+    return None
+
+
+def builtin_source_adapter(adapter_id: str) -> type[SourceAdapter] | None:
+    for cls in BUILTIN_ADAPTERS:
+        if getattr(cls, "id", "") == adapter_id and issubclass(cls, SourceAdapter):
+            return cls
+    return None
+
+
+def source_adapter_class(adapter_id: str) -> type[SourceAdapter] | None:
+    """The source adapter for an id: the standard library first, then a discovered
+    package (ADR 0014). Mirrors :func:`data_adapter_class` for the source kind."""
+    cls = builtin_source_adapter(adapter_id)
+    if cls is not None:
+        return cls
+    try:
+        from aisc_plugins.routers.plugin import plugin_loader
+    except Exception:  # pragma: no cover - the loader is present in the app
+        return None
+    for package, versions in (plugin_loader.list_adapters() or {}).items():
+        if package == "aisc-plugin-interface":
+            continue
+        for version, entry in versions.items():
+            for manifest in entry.get("adapters", []):
+                if manifest.get("id") == adapter_id and manifest.get("kind") == "source":
                     try:
                         return plugin_loader.load_adapter(package, version, adapter_id)
                     except Exception:
@@ -378,6 +409,7 @@ async def component_row(component: AIComponent) -> dict:
         "component_type": component.component_type,
         "format": component.format or "",
         "source": component.source or "upload",
+        "source_config": component.source_config or {},
         "data": component.data or "",
         "file_size": component.file_size,
         "json_value": component.json_value or {},

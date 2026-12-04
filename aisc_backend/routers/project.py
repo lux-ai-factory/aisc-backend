@@ -252,27 +252,30 @@ async def derive_datashape(source_dataset: AIComponent) -> dict:
         if cls is None:
             return {}
         install_target = component_service.adapter_install_target(getattr(cls, "id", ""))
-        is_url = (source_dataset.source or "upload") == "url"
-        if not is_url and install_target is None and source_dataset.data:
+        source_id = source_dataset.source or "upload"
+        is_upload = source_id == "upload"
+        if is_upload and install_target is None and source_dataset.data:
             # An uploaded builtin format (csv/tsv/parquet): run it in-process.
             content = _dataset_source_bytes(source_dataset)
             table = cls(source_dataset.adapter_config or {}).load(content, "table")
             return derive_features(table, str(source_dataset.pid), source_dataset.format or "")
-        # A url origin or a plugin-shipped adapter: the worker runs it (its deps).
+        # A non-upload source or a plugin-shipped reader: the worker runs it.
+        source_target = component_service.adapter_install_target(source_id)
         spec = {
-            "source": "url" if is_url else "upload",
-            "url": source_dataset.url or "",
-            "secret_encrypted_value": (
-                await model_listing.encrypted_secret_for(source_dataset) if is_url else None
-            ),
+            "source": source_id,
+            "source_config": source_dataset.source_config or {},
+            "source_module": (source_target or {}).get("module", ""),
+            "source_class": (source_target or {}).get("class_name", ""),
+            "secret_encrypted_value": await model_listing.encrypted_secret_for(source_dataset),
             "adapter": getattr(cls, "id", "") or "",
             "module": (install_target or {}).get("module", ""),
             "class": (install_target or {}).get("class_name", ""),
             "config": source_dataset.adapter_config or {},
             "install_target": install_target,
             "source_b64": (
-                "" if is_url
-                else base64.b64encode(_dataset_source_bytes(source_dataset)).decode("ascii")
+                base64.b64encode(_dataset_source_bytes(source_dataset)).decode("ascii")
+                if is_upload
+                else ""
             ),
             "source_format": source_dataset.format or "",
             "source_dataset_pid": str(source_dataset.pid),
@@ -435,6 +438,7 @@ async def create_project_component(request, pid: uuid.UUID, data: AIComponentInS
         description=data.description or "",
         component_type=data.component_type or AIComponentType.MODEL,
         source=data.source or AIComponentSource.UPLOAD,
+        source_config=data.source_config or {},
         source_dataset=source_dataset,
         json_value=json_value,
         system=system,

@@ -28,8 +28,8 @@ class AIComponentOutSchema(ModelSchema):
         model = AIComponent
         fields = [
             "pid", "name", "description", "component_type", "data", "file_size",
-            "json_value", "format", "source", "url", "protocol", "adapter",
-            "adapter_version", "adapter_config", "preset", "secret_key",
+            "json_value", "format", "source", "source_config", "url", "protocol",
+            "adapter", "adapter_version", "adapter_config", "preset", "secret_key",
         ]
 
 
@@ -46,9 +46,10 @@ class AIComponentInSchema(Schema):
     component_type: str | None = None
     source_dataset_pid: uuid.UUID | None = None
     json_value: dict | None = None
-    #: A data component's origin (ADR 0013): ``upload`` (the stored artifact) or
-    #: ``url`` (the worker downloads ``url`` at run time).
+    #: A data component's origin (ADR 0014): a source-adapter id (``upload``/``http``/…).
     source: str | None = None
+    #: The source adapter's descriptor (e.g. ``{"url": ...}``).
+    source_config: dict | None = None
     #: A data component's format (csv/tsv/parquet/onnx/…); never hf/url.
     format: str | None = None
 

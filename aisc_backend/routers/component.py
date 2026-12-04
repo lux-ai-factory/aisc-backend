@@ -99,6 +99,8 @@ async def update_component(request, component_pid: uuid.UUID, data: AIComponentI
         component.format = data.format
     if data.source is not None:
         component.source = data.source
+    if data.source_config is not None:
+        component.source_config = data.source_config
     if data.source_dataset_pid:
         source = await ai_component_repository.get(data.source_dataset_pid)
         if source is None or source.component_type != AIComponentType.DATASET:

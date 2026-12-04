@@ -15,7 +15,7 @@ from aisc_evaluation.models import Evaluation, EvaluationStatus, Observation, Me
 from aisc_evaluation.models import EvaluationInput, EvaluationPlugin
 from aisc_evaluation.models import Artifact
 from aisc_backend.models.common import StorageContainer
-from aisc_backend.models.ai_system import AIComponentSource, AIComponentType
+from aisc_backend.models.ai_system import AIComponentType
 from aisc_backend.repositories import file_repository
 from aisc_backend.repositories.base_repository import BaseRepository
 from aisc_evaluation.repositories.evaluation_repository import EvaluationRepository
@@ -66,9 +66,13 @@ class EvaluationPluginInputSchema(Schema):
     name: str
     component_type: str
     data: str
-    #: A data component's origin (ADR 0013): ``upload`` (the dispatched bytes) or
-    #: ``url`` (the worker downloads ``url`` with the optional ``secret_key`` token).
+    #: A data component's origin (ADR 0014): a source-adapter id (``upload``/``http``)
+    #: + its descriptor; the worker materialises it, then the reader runs.
     source: str = "upload"
+    source_config: dict[str, Any] = Field(default_factory=dict)
+    #: How the worker imports a non-builtin source adapter (empty for builtin).
+    source_module: str = ""
+    source_class: str = ""
     #: A reference model/dataset's source format (``"hf"``/``"url"``); empty for a
     #: file-backed input. The worker resolves the adapter at dispatch, but the
     #: format describes the reference's shape to the run.
@@ -174,6 +178,7 @@ async def get_evaluation_inputs(request, evaluation_pid: uuid.UUID):
                 component_type=component.component_type,
                 data=component.data,
                 source=component.source or "upload",
+                source_config=component.source_config or {},
                 format=component.format or "",
                 json_value=component.json_value,
                 value=inp.value,
@@ -195,10 +200,15 @@ async def get_evaluation_inputs(request, evaluation_pid: uuid.UUID):
                 ]
                 entry.floor_hosts = allowed_hosts.floor_hosts()
                 entry.stack_hosts = sorted(allowed_hosts.stack_hosts())
-            elif component.source == AIComponentSource.URL:
-                # A remote data component: the worker downloads `url` at run time
-                # with the (encrypted) bearer token, decrypted at the point of use.
-                entry.url = component.url or ""
+            elif component.component_type in (AIComponentType.DATASET, AIComponentType.MODEL):
+                # A data component: the worker materialises its source (ADR 0014).
+                # A non-builtin source adapter's module/class let the worker import
+                # it; the token is the component's key, encrypted at rest.
+                source_target = component_service.adapter_install_target(
+                    component.source or "upload"
+                )
+                entry.source_module = (source_target or {}).get("module", "")
+                entry.source_class = (source_target or {}).get("class_name", "")
                 entry.secret_encrypted_value = await _encrypted_secret(component)
             entries.append(entry)
         result[str(evaluation_plugin.pid)] = entries

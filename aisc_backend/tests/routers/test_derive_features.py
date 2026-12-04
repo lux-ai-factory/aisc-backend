@@ -117,10 +117,10 @@ class DeriveDatashapeAdapterTestCase(TestCase):
         self.assertEqual(result["features"][0]["samples"], [1, 2])
         self.assertEqual(result["features"][1]["samples"], ["x", "y"])
 
-    async def test_a_url_origin_derives_on_the_worker(self):
+    async def test_a_http_source_derives_on_the_worker(self):
         component = self._component(
-            component_type=AIComponentType.DATASET, source="url", format="csv",
-            url="https://example.test/d.csv",
+            component_type=AIComponentType.DATASET, source="http", format="csv",
+            source_config={"url": "https://example.test/d.csv"},
         )
         expected = {
             "version": 1,
@@ -139,8 +139,8 @@ class DeriveDatashapeAdapterTestCase(TestCase):
         self.assertEqual(result, expected)
         worker.assert_called_once()
         spec = worker.call_args.args[0]
-        self.assertEqual(spec["source"], "url")
-        self.assertEqual(spec["url"], "https://example.test/d.csv")
+        self.assertEqual(spec["source"], "http")
+        self.assertEqual(spec["source_config"], {"url": "https://example.test/d.csv"})
         self.assertEqual(spec["adapter"], "csv")
         self.assertEqual(spec["source_format"], "csv")
 
