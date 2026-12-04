@@ -3,6 +3,8 @@ import json
 import uuid
 from typing import Any
 
+import httpx
+
 from aisc_backend.repositories import file_repository
 from aisc_backend.services.feature_derivation import derive_features
 from aisc_backend.utils.encryption import decrypt_value
@@ -404,6 +406,77 @@ async def get_project_aisystem(request, pid: uuid.UUID):
             for component in system.get_components()
         ],
     }
+
+
+class ValidateSourceIn(Schema):
+    #: The source-adapter id and its descriptor (ADR 0014).
+    source: str
+    source_config: dict = Field(default_factory=dict)
+    #: A typed token or a stored project secret's key (never both required).
+    secret: str | None = None
+    secret_key: str | None = None
+
+
+class ValidateSourceOut(Schema):
+    exists: bool = False
+    status: int | None = None
+    #: The format derived from the source URL, if any.
+    format: str | None = None
+    error: str | None = None
+
+
+def _format_from_url(url: str) -> str | None:
+    """The file extension of a URL's path (lowercased), if it looks like a format."""
+    path = url.split("?", 1)[0].split("#", 1)[0].rstrip("/")
+    name = path.rsplit("/", 1)[-1]
+    if "." not in name:
+        return None
+    ext = name.rsplit(".", 1)[-1].lower()
+    return ext if ext.isalnum() and 1 <= len(ext) <= 32 else None
+
+
+@router.post("/{pid}/sources/validate", response=ValidateSourceOut)
+async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
+    """Check a source descriptor's target exists (a UI affordance, ADR 0014).
+
+    Resolves the source adapter (builtin, then plugin-shipped), asks it for the
+    direct file URL (``url_for``), and does an HTTP HEAD with the bearer token
+    decrypted only here. The token is never logged, returned, or echoed (I7); a
+    source with no URL (e.g. ``upload``) is reported as "exists" with no status.
+    """
+    project = await project_repository.get(pid)
+    await role_or_404(request, project)
+    cls = component_service.source_adapter_class(data.source)
+    if cls is None:
+        raise HttpError(400, f"Unknown source {data.source!r}")
+    source = cls(data.source_config or {})
+    url = source.url_for(data.source_config or {})
+    fmt = _format_from_url(url) if url else None
+    if not url:
+        return ValidateSourceOut(exists=True, status=None, format=None, error=None)
+
+    token = data.secret or ""
+    if not token and data.secret_key:
+        stored = await project_config_repository.get_secret_by_key(project.pid, data.secret_key)
+        if stored is not None and stored.encrypted_value:
+            token = decrypt_value(stored.encrypted_value)
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    try:
+        response = httpx.head(
+            url, headers=headers, timeout=10.0, follow_redirects=True
+        )
+        # Some servers reject HEAD; a reachable URL that answers is "exists".
+        exists = 200 <= response.status_code < 400 or response.status_code in (405, 501)
+        return ValidateSourceOut(
+            exists=exists,
+            status=response.status_code,
+            format=fmt,
+            error=None if exists else f"HTTP {response.status_code}",
+        )
+    except Exception:  # noqa: BLE001 - an unreachable URL is a result, not a crash
+        return ValidateSourceOut(
+            exists=False, status=None, format=fmt, error="Could not reach the URL"
+        )
 
 
 @router.post("/{pid}/components", response=AIComponentOutSchema)
