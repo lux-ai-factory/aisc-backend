@@ -19,11 +19,11 @@ class AIComponentType(models.TextChoices):
 
 
 class AIComponentSource(models.TextChoices):
-    """The built-in data origins (ADR 0014). ``source`` is a source-adapter id; a
-    plugin may ship more, so the column is not restricted to these choices."""
+    """The built-in data origins (ADR 0014/0018). ``source`` is a source-adapter id;
+    a plugin may ship more, so the column is not restricted to these choices."""
 
     UPLOAD = "upload", "Uploaded file"
-    HTTP = "http", "HTTP(S) URL"
+    URL = "url", "URL"
 
 
 class AISystem(Base):
@@ -73,9 +73,9 @@ class AIComponent(HasData):
     #: For a file component, the format derived from the stored name's suffix.
     format = models.CharField(max_length=32, blank=True, default="")
     #: A data component's origin: a **source-adapter** id (ADR 0014), e.g. the
-    #: built-ins ``upload`` and ``http``. The origin is independent of the reader.
+    #: built-ins ``upload`` and ``url``. The origin is independent of the reader.
     source = models.CharField(max_length=64, blank=True, default=AIComponentSource.UPLOAD)
-    #: The source adapter's descriptor (e.g. ``{"url": ..., "timeout_s": ...}``).
+    #: The source adapter's descriptor (e.g. ``{"url": ...}``).
     source_config = models.JSONField(blank=True, default=dict)
 
     # datashape components: which dataset component they were derived from,

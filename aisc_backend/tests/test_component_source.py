@@ -1,5 +1,6 @@
-"""A data component's origin (ADR 0014): the ``source`` column + ``source_config``,
-and the migrations that convert a ``url`` origin to the ``http`` source."""
+"""A data component's origin (ADR 0014/0018): the ``source`` column +
+``source_config``, and the migrations that convert a legacy ``url`` origin to the
+built-in source."""
 import importlib
 from unittest.mock import AsyncMock, patch
 
@@ -15,18 +16,18 @@ class ComponentSourceModelTestCase(SimpleTestCase):
 
     def test_builtin_source_ids(self):
         self.assertEqual(AIComponentSource.UPLOAD, "upload")
-        self.assertEqual(AIComponentSource.HTTP, "http")
+        self.assertEqual(AIComponentSource.URL, "url")
 
     async def test_component_row_reports_the_source_and_config(self):
         component = AIComponent(
             name="c", description="", data="", component_type=AIComponentType.DATASET,
-            format="csv", source="http", source_config={"url": "https://example.test/d.csv"},
+            format="csv", source="url", source_config={"url": "https://example.test/d.csv"},
         )
         with patch.object(component_service, "resolve_data_adapter", return_value=None), \
              patch.object(component_service.secrets, "component_key_set", new=AsyncMock(return_value=False)), \
              patch.object(component_service.secrets, "secret_header_names", new=AsyncMock(return_value=[])):
             row = await component_service.component_row(component)
-        self.assertEqual(row["source"], "http")
+        self.assertEqual(row["source"], "url")
         self.assertEqual(row["source_config"], {"url": "https://example.test/d.csv"})
 
 
@@ -94,3 +95,27 @@ class ComponentSourceMigrationTestCase(SimpleTestCase):
         self.assertEqual(migration._extension("https://example.test/a/b.csv?x=1"), "csv")
         self.assertEqual(migration._extension("https://example.test/no-ext"), "")
         self.assertEqual(migration._extension(""), "")
+
+    def test_the_url_migration_maps_http_to_url(self):
+        # ADR 0018: the http bytes source is merged into url; only the source
+        # value moves (the descriptor's {"url": ...} is unchanged).
+        from types import SimpleNamespace
+
+        migration = importlib.import_module("aisc_backend.migrations.0051_url_source")
+        calls: dict = {}
+
+        class _QuerySet:
+            def update(self, **kwargs):
+                calls["update"] = kwargs
+
+        def _filter(**kwargs):
+            calls["filter"] = kwargs
+            return _QuerySet()
+
+        model = SimpleNamespace(objects=SimpleNamespace(filter=_filter))
+        apps = SimpleNamespace(get_model=lambda app, name: model)
+        migration._http_to_url(apps, None)
+        self.assertEqual(
+            calls["filter"], {"component_type__in": ("dataset", "model"), "source": "http"}
+        )
+        self.assertEqual(calls["update"], {"source": "url"})

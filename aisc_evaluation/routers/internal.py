@@ -66,7 +66,7 @@ class EvaluationPluginInputSchema(Schema):
     name: str
     component_type: str
     data: str
-    #: A data component's origin (ADR 0014): a source-adapter id (``upload``/``http``)
+    #: A data component's origin (ADR 0014): a source-adapter id (``upload``/``url``)
     #: + its descriptor; the worker materialises it, then the reader runs.
     source: str = "upload"
     source_config: dict[str, Any] = Field(default_factory=dict)

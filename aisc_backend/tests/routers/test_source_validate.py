@@ -30,7 +30,7 @@ class ValidateSourceTestCase(TestCase):
         with patch("aisc_backend.routers.project.httpx.head", return_value=_Response(200)) as head:
             res = await client.post(
                 f"/{project.pid}/sources/validate",
-                json={"source": "http", "source_config": {"url": "https://x/y.onnx"}, "secret": "tok"},
+                json={"source": "url", "source_config": {"url": "https://x/y.onnx"}, "secret": "tok"},
             )
         self.assertEqual(res.status_code, 200, res.data)
         body = res.json()
@@ -47,7 +47,7 @@ class ValidateSourceTestCase(TestCase):
         with patch("aisc_backend.routers.project.httpx.head", return_value=_Response(404)):
             res = await client.post(
                 f"/{project.pid}/sources/validate",
-                json={"source": "http", "source_config": {"url": "https://x/y.csv"}},
+                json={"source": "url", "source_config": {"url": "https://x/y.csv"}},
             )
         body = res.json()
         self.assertFalse(body["exists"])
@@ -60,7 +60,7 @@ class ValidateSourceTestCase(TestCase):
         with patch("aisc_backend.routers.project.httpx.head", side_effect=OSError("boom")):
             res = await client.post(
                 f"/{project.pid}/sources/validate",
-                json={"source": "http", "source_config": {"url": "https://x/y.csv"}},
+                json={"source": "url", "source_config": {"url": "https://x/y.csv"}},
             )
         self.assertEqual(res.status_code, 200)
         self.assertFalse(res.json()["exists"])

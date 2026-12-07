@@ -46,7 +46,7 @@ class AIComponentInSchema(Schema):
     component_type: str | None = None
     source_dataset_pid: uuid.UUID | None = None
     json_value: dict | None = None
-    #: A data component's origin (ADR 0014): a source-adapter id (``upload``/``http``/…).
+    #: A data component's origin (ADR 0014): a source-adapter id (``upload``/``url``/…).
     source: str | None = None
     #: The source adapter's descriptor (e.g. ``{"url": ...}``).
     source_config: dict | None = None
