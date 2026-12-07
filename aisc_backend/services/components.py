@@ -259,8 +259,21 @@ def adapter_install_target(adapter_id: str) -> dict | None:
     return None
 
 
+def component_address(component: AIComponent) -> str:
+    """The address an endpoint talks to (ADR 0017).
+
+    An endpoint is an **address source + a translator**: the address lives on the
+    source's descriptor (``source_config['url']``); the legacy ``url`` column is a
+    fallback. A data component's address is its ``url`` (unused in practice).
+    """
+    if component.component_type == AIComponentType.ENDPOINT:
+        config = component.source_config or {}
+        return str(config.get("url") or component.url or "")
+    return component.url or ""
+
+
 def target_of(component: AIComponent) -> Target:
-    return Target(url=component.url or "", protocol=component.protocol or "")
+    return Target(url=component_address(component), protocol=component.protocol or "")
 
 
 def installed_adapters() -> list[type]:
@@ -425,7 +438,7 @@ async def component_row(component: AIComponent) -> dict:
         "file_size": component.file_size,
         "json_value": component.json_value or {},
         "source_dataset_pid": str(component.source_dataset.pid) if component.source_dataset_id else None,
-        "url": component.url or "",
+        "url": component_address(component),
         "protocol": component.protocol or "",
         "adapter": component.adapter or "",
         "data_adapter": data_adapter,

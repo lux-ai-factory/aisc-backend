@@ -30,6 +30,43 @@ class ComponentSourceModelTestCase(SimpleTestCase):
         self.assertEqual(row["source_config"], {"url": "https://example.test/d.csv"})
 
 
+class ComponentAddressTestCase(SimpleTestCase):
+    """An endpoint is an address source + a translator (ADR 0017): its address
+    lives on the source, with the legacy `url` as a fallback."""
+
+    def test_an_endpoint_address_is_read_from_the_source(self):
+        component = AIComponent(
+            name="e", component_type=AIComponentType.ENDPOINT,
+            source="url", source_config={"url": "https://api.test/v1"}, url="",
+        )
+        self.assertEqual(component_service.component_address(component), "https://api.test/v1")
+
+    def test_the_legacy_url_column_is_a_fallback(self):
+        component = AIComponent(
+            name="e", component_type=AIComponentType.ENDPOINT,
+            source="upload", url="https://legacy.test/v1",
+        )
+        self.assertEqual(component_service.component_address(component), "https://legacy.test/v1")
+
+    def test_the_endpoint_migration_moves_the_url_onto_the_source(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        migration = importlib.import_module(
+            "aisc_backend.migrations.0050_endpoint_address_source"
+        )
+        component = SimpleNamespace(
+            url="https://legacy.test/v1", source="upload", source_config={}, save=MagicMock(),
+        )
+
+        def _get_model(app, model):
+            return SimpleNamespace(objects=SimpleNamespace(filter=lambda **kw: [component]))
+
+        migration._endpoint_to_address_source(SimpleNamespace(get_model=_get_model), None)
+        self.assertEqual(component.source, "url")
+        self.assertEqual(component.source_config, {"url": "https://legacy.test/v1"})
+
+
 class ManifestRoleTestCase(SimpleTestCase):
     """A catalogue manifest's roles (ADR 0016): a composite fills several, so it
     resolves in each of its columns."""

@@ -188,7 +188,7 @@ async def get_evaluation_inputs(request, evaluation_pid: uuid.UUID):
                 install_target=component_service.adapter_install_target(inp.adapter),
             )
             if component.component_type == AIComponentType.ENDPOINT:
-                entry.url = component.url or ""
+                entry.url = component_service.component_address(component)
                 entry.protocol = component.protocol or ""
                 entry.face = (inp.provenance or {}).get("face") or component.protocol or ""
                 entry.secret_encrypted_value = await _encrypted_secret(component)
