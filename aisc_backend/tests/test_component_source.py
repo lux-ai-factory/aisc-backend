@@ -30,6 +30,24 @@ class ComponentSourceModelTestCase(SimpleTestCase):
         self.assertEqual(row["source_config"], {"url": "https://example.test/d.csv"})
 
 
+class ManifestRoleTestCase(SimpleTestCase):
+    """A catalogue manifest's roles (ADR 0016): a composite fills several, so it
+    resolves in each of its columns."""
+
+    def test_roles_take_precedence_over_kind(self):
+        manifest = {"kind": "data", "roles": ["source", "reader"]}
+        self.assertTrue(component_service._manifest_has_role(manifest, "source"))
+        self.assertTrue(component_service._manifest_has_role(manifest, "reader"))
+        self.assertFalse(component_service._manifest_has_role(manifest, "endpoint"))
+
+    def test_an_older_manifest_falls_back_to_kind(self):
+        # No `roles`: the `data` kind normalises to the `reader` role.
+        self.assertTrue(component_service._manifest_has_role({"kind": "data"}, "reader"))
+        self.assertTrue(component_service._manifest_has_role({"kind": "endpoint"}, "endpoint"))
+        self.assertTrue(component_service._manifest_has_role({"kind": "source"}, "source"))
+        self.assertFalse(component_service._manifest_has_role({"kind": "data"}, "source"))
+
+
 class ComponentSourceMigrationTestCase(SimpleTestCase):
     def test_extension_from_filename_and_url(self):
         migration = importlib.import_module(

@@ -34,6 +34,17 @@ from aisc_plugin_interface.adapters import (
 KINDS = tuple(AIComponentType.values)
 
 
+def _manifest_has_role(manifest: dict, role: str) -> bool:
+    """Whether a catalogue manifest fills ``role`` (ADR 0016).
+
+    Reads the manifest's ``roles`` (falling back to ``kind`` for an older plugin),
+    normalising the ``data`` kind to the ``reader`` role, so a composite adapter
+    (a source + a reader, say) is found in **each** of its columns.
+    """
+    roles = manifest.get("roles") or ([manifest.get("kind")] if manifest.get("kind") else [])
+    return role in {"reader" if r == "data" else r for r in roles}
+
+
 @dataclass(frozen=True)
 class Target:
     """What an endpoint adapter builds a request against: a URL and its protocol.
@@ -68,7 +79,7 @@ def adapter_class(adapter_id: str) -> type[EndpointAdapter] | None:
             continue
         for version, entry in versions.items():
             for manifest in entry.get("adapters", []):
-                if manifest.get("id") == adapter_id and manifest.get("kind") == "endpoint":
+                if manifest.get("id") == adapter_id and _manifest_has_role(manifest, "endpoint"):
                     try:
                         return plugin_loader.load_adapter(package, version, adapter_id)
                     except Exception:
@@ -98,7 +109,7 @@ def data_adapter_class(adapter_id: str) -> type[DataAdapter] | None:
             continue
         for version, entry in versions.items():
             for manifest in entry.get("adapters", []):
-                if manifest.get("id") == adapter_id and manifest.get("kind") == "data":
+                if manifest.get("id") == adapter_id and _manifest_has_role(manifest, "reader"):
                     try:
                         return plugin_loader.load_adapter(package, version, adapter_id)
                     except Exception:
@@ -128,7 +139,7 @@ def source_adapter_class(adapter_id: str) -> type[SourceAdapter] | None:
             continue
         for version, entry in versions.items():
             for manifest in entry.get("adapters", []):
-                if manifest.get("id") == adapter_id and manifest.get("kind") == "source":
+                if manifest.get("id") == adapter_id and _manifest_has_role(manifest, "source"):
                     try:
                         return plugin_loader.load_adapter(package, version, adapter_id)
                     except Exception:
