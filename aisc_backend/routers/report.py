@@ -17,6 +17,7 @@ import uuid
 from time import perf_counter
 
 from asgiref.sync import sync_to_async
+from django.db import connections
 from django.http import HttpResponse
 from ninja import Router, UploadedFile, File
 from ninja.errors import HttpError
@@ -175,17 +176,34 @@ async def _render_report(report_pid: str, snapshot: dict, fmt: str) -> None:
         report = await Report.objects.select_related("project").aget(pid=report_pid)
     except Report.DoesNotExist:                  # deleted while rendering
         return
-    actual_fmt = "html" if content_type.startswith("text/html") else report.format
-    report.document = document
-    report.format = actual_fmt
-    report.status = "generated"
-    report.file_ref = f"reports/{report.project.pid}/{report.pid}.{actual_fmt}"
-    await report.asave(update_fields=["document", "format", "status", "file_ref"])
+    try:
+        actual_fmt = "html" if content_type.startswith("text/html") else report.format
+        report.document = document
+        report.format = actual_fmt
+        report.status = "generated"
+        report.file_ref = f"reports/{report.project.pid}/{report.pid}.{actual_fmt}"
+        await report.asave(update_fields=["document", "format", "status", "file_ref"])
+    except Exception as exc:                     # noqa: BLE001 - a save failure must surface
+        logger.error("report %s save failed: %s", report_pid, exc)
+        await Report.objects.filter(pid=report_pid).aupdate(status="failed")
+
+
+def _mark_failed(report_pid: str) -> None:
+    """Best-effort flip to 'failed' from a crashed rendering thread (sync)."""
+    asyncio.run(Report.objects.filter(pid=report_pid).aupdate(status="failed"))
 
 
 def _render_report_sync(report_pid: str, snapshot: dict, fmt: str) -> None:
-    """Thread entry point: run ``_render_report`` on that thread's event loop."""
-    asyncio.run(_render_report(report_pid, snapshot, fmt))
+    """Thread entry point: start from a fresh DB connection for this thread."""
+    try:
+        connections.close_all()   # never reuse the main loop's closed handle
+        asyncio.run(_render_report(report_pid, snapshot, fmt))
+    except Exception as exc:                     # noqa: BLE001 - never lose the thread silently
+        logger.error("report %s render thread crashed: %s", report_pid, exc)
+        try:
+            _mark_failed(report_pid)
+        except Exception:                        # noqa: BLE001
+            pass
 
 
 def _launch_worker(report_pid: str, snapshot: dict, fmt: str) -> None:
