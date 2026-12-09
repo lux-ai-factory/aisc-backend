@@ -57,7 +57,7 @@ def post_audit(request, event: AuditEventIn):
 
 
 @router.get("", auth=require_role("admin"))
-def list_audit(request, limit: int = 100):
+def list_audit(request, limit: int = 100, offset: int = 0):
     """ADMIN-ONLY: read + verify the tamper-proof audit log.
 
     Returns the newest events plus `verified` — the cryptographic proof
@@ -66,12 +66,12 @@ def list_audit(request, limit: int = 100):
     """
     return {
         "verified": clerk.verify(),
-        "events": clerk.list_events(limit=limit),
+        "events": clerk.list_events(limit=limit, offset=offset),
     }
 
 
 @router.get("/project/{pid}", response=dict)
-async def list_project_audit(request, pid: uuid.UUID):
+async def list_project_audit(request, pid: uuid.UUID, offset: int = 0, limit: int = 1000):
     """A project's own events, for any member of that project.
 
     404 for a stranger (so project names do not leak), 200 with the project's
@@ -83,4 +83,4 @@ async def list_project_audit(request, pid: uuid.UUID):
     project_repository = BaseRepository(model=Project)
     project = await project_repository.get(pid)
     await role_or_404(request, project)
-    return {"events": clerk.list_events(limit=1000, project_id=str(pid))}
+    return {"events": clerk.list_events(limit=limit, offset=offset, project_id=str(pid))}

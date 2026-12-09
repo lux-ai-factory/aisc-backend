@@ -206,7 +206,9 @@ class AuditClerk:
             },
         )
 
-    def list_events(self, limit: int = 100, project_id: str | None = None) -> list[dict]:
+    def list_events(
+        self, limit: int = 100, offset: int = 0, project_id: str | None = None
+    ) -> list[dict]:
         """Read recent audit events (newest first).
 
         ADMIN-only use (gated at the endpoint) — except with `project_id` set,
@@ -227,7 +229,7 @@ class AuditClerk:
             e["occurred_at"] = ts.isoformat() if hasattr(ts, "isoformat") else ts  # JSON-friendly
             events.append(e)
         events.sort(key=lambda e: e["id"], reverse=True)   # newest first
-        return events[:limit]
+        return events[offset : offset + limit]
 
     def verify(self) -> bool:
         """
