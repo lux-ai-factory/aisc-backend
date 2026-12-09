@@ -7,7 +7,6 @@ priorities), asks the headless report service to render it (PDF by default,
 HTML on request), stores the document in the `Report` row and serves it back,
 and deletes reports on request. Every write is audited with projectPid.
 """
-import asyncio
 import hashlib
 import json
 import logging
@@ -16,7 +15,7 @@ import threading
 import uuid
 from time import perf_counter
 
-from asgiref.sync import sync_to_async
+from asgiref.sync import async_to_sync, sync_to_async
 from django.db import connections
 from django.http import HttpResponse
 from ninja import Router, UploadedFile, File
@@ -169,7 +168,7 @@ async def _render_report(report_pid: str, snapshot: dict, fmt: str) -> None:
         project_pid = str(snapshot.get("project", {}).get("pid") or "")
         document, content_type = await report_service.generate(project_pid, snapshot, fmt)
     except Exception as exc:                     # noqa: BLE001 - never crash the worker thread
-        logger.warning("report %s render failed: %s", report_pid, exc)
+        logger.exception("report %s render failed: %s", report_pid, exc)
         await Report.objects.filter(pid=report_pid).aupdate(status="failed")
         return
     try:
@@ -184,26 +183,30 @@ async def _render_report(report_pid: str, snapshot: dict, fmt: str) -> None:
         report.file_ref = f"reports/{report.project.pid}/{report.pid}.{actual_fmt}"
         await report.asave(update_fields=["document", "format", "status", "file_ref"])
     except Exception as exc:                     # noqa: BLE001 - a save failure must surface
-        logger.error("report %s save failed: %s", report_pid, exc)
+        logger.exception("report %s save failed: %s", report_pid, exc)
         await Report.objects.filter(pid=report_pid).aupdate(status="failed")
 
 
 def _mark_failed(report_pid: str) -> None:
     """Best-effort flip to 'failed' from a crashed rendering thread (sync)."""
-    asyncio.run(Report.objects.filter(pid=report_pid).aupdate(status="failed"))
+    Report.objects.filter(pid=report_pid).update(status="failed")
 
 
 def _render_report_sync(report_pid: str, snapshot: dict, fmt: str) -> None:
     """Thread entry point: start from a fresh DB connection for this thread."""
     try:
-        connections.close_all()   # never reuse the main loop's closed handle
-        asyncio.run(_render_report(report_pid, snapshot, fmt))
+        # Keep ORM calls and connection cleanup on this worker thread.
+        connections.close_all()
+        async_to_sync(_render_report)(report_pid, snapshot, fmt)
     except Exception as exc:                     # noqa: BLE001 - never lose the thread silently
-        logger.error("report %s render thread crashed: %s", report_pid, exc)
+        logger.exception("report %s render thread crashed: %s", report_pid, exc)
         try:
+            connections.close_all()
             _mark_failed(report_pid)
         except Exception:                        # noqa: BLE001
-            pass
+            logger.exception("report %s could not be marked failed", report_pid)
+    finally:
+        connections.close_all()
 
 
 def _launch_worker(report_pid: str, snapshot: dict, fmt: str) -> None:

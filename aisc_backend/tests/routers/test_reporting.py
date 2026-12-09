@@ -10,8 +10,11 @@ dev-bypass mode, so `caller_of` returns the development caller (subject
 import io
 import json
 import unittest.mock as mock
+from unittest import skipUnless
 
-from django.test import TestCase
+from django.db import connection
+
+from django.test import TestCase, TransactionTestCase
 from ninja.testing import TestAsyncClient
 from aisc_backend.models.project import Project
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
@@ -1406,3 +1409,119 @@ class ServiceContractTest(TestCase):
             self.assertEqual((parsed.scheme, parsed.netloc),
                              (expected.scheme, expected.netloc))
             self.assertIn("/report-artifacts/", parsed.path)
+
+
+
+@skipUnless(connection.vendor == "postgresql", "Worker connection tests require PostgreSQL")
+class ReportWorkerTest(TransactionTestCase):
+    """Exercise the real thread entry point and its database connections."""
+
+    def setUp(self):
+        self.project = Project.objects.create(name="worker-project", status="Ready")
+
+    def report(self):
+        return Report.objects.create(project=self.project, status="pending", format="pdf")
+
+    def run_worker(self, report):
+        from concurrent.futures import ThreadPoolExecutor
+        from aisc_backend.routers.report import _render_report_sync
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(_render_report_sync, str(report.pid),
+                        {"project": {"pid": str(self.project.pid)}}, "pdf").result(timeout=10)
+        report.refresh_from_db()
+
+    def test_worker_stores_document_and_closes_its_connection(self):
+        from asgiref.sync import sync_to_async
+        from django.db import connection
+        from threading import get_ident
+
+        observed = {}
+
+        def database_thread():
+            observed["database_thread"] = get_ident()
+            observed["connection"] = connection.connection
+
+        async def render(*args):
+            await sync_to_async(database_thread)()
+            return b"%PDF-test", "application/pdf"
+
+        from aisc_backend.routers.report import _render_report_sync
+        from concurrent.futures import ThreadPoolExecutor
+
+        report = self.report()
+
+        def worker():
+            observed["worker_thread"] = get_ident()
+            _render_report_sync(str(report.pid), {}, "pdf")
+
+        with mock.patch.object(report_service, "generate", side_effect=render):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(worker).result(timeout=10)
+        report.refresh_from_db()
+        self.assertEqual(report.status, "generated")
+        self.assertEqual(bytes(report.document), b"%PDF-test")
+        self.assertEqual(observed["database_thread"], observed["worker_thread"])
+        self.assertTrue(observed["connection"].closed)
+
+    def test_concurrent_workers_generate_both_reports(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from asgiref.sync import sync_to_async
+        from aisc_backend.routers.report import _render_report_sync
+
+        barrier = Barrier(2, timeout=5)
+
+        async def render(*args):
+            await sync_to_async(barrier.wait)()
+            return b"%PDF-test", "application/pdf"
+
+        reports = [self.report(), self.report()]
+        with mock.patch.object(report_service, "generate", side_effect=render):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                jobs = [pool.submit(_render_report_sync, str(report.pid), {}, "pdf")
+                        for report in reports]
+                for job in jobs:
+                    job.result(timeout=10)
+        for report in reports:
+            report.refresh_from_db()
+            self.assertEqual(report.status, "generated")
+
+    def test_renderer_error_marks_report_failed(self):
+        report = self.report()
+        with mock.patch.object(report_service, "generate", side_effect=RuntimeError("renderer down")):
+            with self.assertLogs("aisc_backend.routers.report", level="ERROR"):
+                self.run_worker(report)
+        self.assertEqual(report.status, "failed")
+        self.assertIsNone(report.document)
+
+    def test_broken_database_connection_is_replaced_before_marking_failed(self):
+        from asgiref.sync import sync_to_async
+        from django.db import connection, OperationalError
+
+        def disconnect():
+            connection.ensure_connection()
+            connection.connection.close()
+
+        async def render(*args):
+            await sync_to_async(disconnect)()
+            raise OperationalError("database connection lost")
+
+        report = self.report()
+        with mock.patch.object(report_service, "generate", side_effect=render):
+            with self.assertLogs("aisc_backend.routers.report", level="ERROR") as logs:
+                self.run_worker(report)
+        self.assertEqual(report.status, "failed")
+        self.assertTrue(any(record.exc_info for record in logs.records))
+
+    def test_failure_status_write_error_is_logged(self):
+        from django.db import OperationalError
+
+        report = self.report()
+        with mock.patch("aisc_backend.routers.report._render_report", side_effect=RuntimeError("worker failed")):
+            with mock.patch("aisc_backend.routers.report._mark_failed", side_effect=OperationalError("database down")):
+                with self.assertLogs("aisc_backend.routers.report", level="ERROR") as logs:
+                    self.run_worker(report)
+        self.assertEqual(report.status, "pending")
+        failure = next(record for record in logs.records if "could not be marked failed" in record.getMessage())
+        self.assertIsNotNone(failure.exc_info)

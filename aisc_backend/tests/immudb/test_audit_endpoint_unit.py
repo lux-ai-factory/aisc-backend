@@ -90,5 +90,5 @@ class AuditEndpointUnitTest(SimpleTestCase):
         body = resp.json()
         self.assertEqual(body["verified"], True)
         self.assertEqual(body["events"], [{"id": 1, "summary": "x did y"}])
-        self.mock_clerk.list_events.assert_called_once_with(limit=5)
+        self.mock_clerk.list_events.assert_called_once_with(limit=5, offset=0)
         self.mock_clerk.verify.assert_called_once()
