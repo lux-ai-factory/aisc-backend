@@ -266,7 +266,7 @@ QUALIFICATION_SERVICE_URL = env("QUALIFICATION_SERVICE_URL", default="")
 # --- Controls catalogue (read by services.controls_catalogue) ---
 # The hosted checklist catalogue (AI Factory Sandbox Configurator API v1.1).
 # `manage.py sync_controls_catalogue` upserts its rows into the control tables;
-# the catalogue surface reads them like the old vendored seed.
+# the catalogue surface reads them directly.
 CONTROLS_CATALOG_URL = env("CONTROLS_CATALOG_URL",
                            default="https://sandboxconfigurator.aifactory.lu/api/api")
 # The catalogue's own published site, linked from the in-product catalogue page.

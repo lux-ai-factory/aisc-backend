@@ -86,7 +86,7 @@ Reading the log:
 |---|---|
 | `generate` · report | assemble the report snapshot and render the PDF/HTML |
 
-### connections (backend-native, CON-01)
+### connections (backend-native)
 | action · resource_type | when |
 |---|---|
 | `update`/`delete` · connection | create/edit or delete a connection |
