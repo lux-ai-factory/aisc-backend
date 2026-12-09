@@ -6,10 +6,9 @@ Code is only executed when using the allauth 'app' client endpoints
 """
 
 from typing import Optional, Dict, Any
-from allauth.headless.tokens.sessions import SessionTokenStrategy
+from allauth.headless.tokens.strategies.sessions import SessionTokenStrategy
 from ninja_jwt.tokens import RefreshToken
 from django.http import HttpRequest
-# from my_application.routers.token import TokenPairOut
 
 
 class SessionAndJWTStrategy(SessionTokenStrategy):
@@ -19,4 +18,7 @@ class SessionAndJWTStrategy(SessionTokenStrategy):
             return None
 
         refresh_token = RefreshToken.for_user(user)
-        return TokenPairOut(refresh_token=str(refresh_token), access_token=str(refresh_token.access_token)).__dict__
+        return {
+            "refresh_token": str(refresh_token),
+            "access_token": str(refresh_token.access_token),
+        }
