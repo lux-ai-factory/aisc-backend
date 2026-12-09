@@ -24,8 +24,7 @@ from config.settings import QUALIFICATION_SERVICE_URL, SERVICE_TOKEN_FOR_APPS
 logger = logging.getLogger(__name__)
 
 #: The builtin default questionnaire. User questionnaires live in the backend
-#: (versioned there); the default lives on the headless service, mirroring the
-#: reference app where the Annex IV default ships with the app itself.
+#: (versioned there); the Annex IV default ships with the headless service.
 DEFAULT_QUESTIONNAIRE_ID = "annex-iv-default"
 
 

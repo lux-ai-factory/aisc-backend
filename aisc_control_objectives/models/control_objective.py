@@ -3,7 +3,7 @@ Control objectives: the AI Act objective catalogue + the per-project risk
 register and the risk-to-objective mapping (the risk & control matrix).
 
 Native to the backend's single DB, project-FK-scoped like every other table.
-Ports the reference control-objectives logic while keeping the model lean:
+The model stays lean:
 
 - the catalogue is seeded once (a data migration reads the vendored CSV into
   `ControlObjective`, ids O1..O50);
@@ -27,7 +27,7 @@ from aisc_backend.models.project import Project
 class ControlObjective(Base):
     """One row of the AI Act control objectives catalogue (O1..O50).
 
-    Keeps the reference columns verbatim; `assessment_mode`, the macro
+    Keeps the catalogue columns verbatim; `assessment_mode`, the macro
     requirement and the note tag are what the matrix uses. Seeded once by a
     data migration; the catalogue is the same for every project (read-only).
     A project may add its own rows (`project` set): those are visible only in
@@ -172,7 +172,7 @@ class RiskObjectiveMapping(Base):
     """'objective X mitigates risk Y', in the project's own register.
 
     Manual-first: `source` is "person" (added by the assessor); an AI
-    suggestion is recorded as "ai" when one is wired in, as the reference does.
+    suggestion is recorded as "ai" when one is wired in.
     """
 
     project = models.ForeignKey(
@@ -234,8 +234,8 @@ class ObjectiveProfile(Base):
 class ObjectiveSet(Base):
     """A project's own objective set: a draft, and published numbered versions.
 
-    The pilot lets a project keep objectives of its own (a code prefix, e.g.
-    `CX`) that do not belong to the AI Act catalogue. The draft is editable;
+    A project can keep objectives of its own (a code prefix, e.g. `CX`) that do
+    not belong to the AI Act catalogue. The draft is editable;
     **publishing** freezes it as the next numbered version, and a published
     version never changes. `apply` copies a published version into the project's
     own catalogue rows so the rest of the app (matrix, evidence map, report)

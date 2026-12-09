@@ -1,4 +1,4 @@
-"""CORE-01 slice 1: one feature-flag mechanism for optional behaviour.
+"""One feature-flag mechanism for optional behaviour.
 
 With every optional flag OFF (the default), the core paths still work: a project
 can be created and an evaluation run. The optional routers are gated at request

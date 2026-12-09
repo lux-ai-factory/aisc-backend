@@ -1,5 +1,5 @@
 """
-Router tests for scoped results and the dashboard bridge (ANA-01).
+Router tests for scoped results and the dashboard bridge.
 
 A stranger gets 404; the selected AI-card version scopes the run counts; two
 projects never see each other's runs; a locally served model's run stays distinct;

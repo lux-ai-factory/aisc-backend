@@ -18,7 +18,7 @@ from aisc_backend.models.system import SystemVersion
 
 class ReportLayout(models.Model):
     """A project's report layout: an ordered list of blocks, an index and
-    numbering (the pilot's composer layout, folded into this app).
+    numbering (the composer layout, folded into this app).
 
     A layout holds no project data: the AI-card version, period and comparison
     are chosen when a report is generated and recorded on the `Report`. The
@@ -89,8 +89,8 @@ class Report(models.Model):
     # The report's own version within the project (1, 2, 3, …): the cover's
     # "Version" is the report's, not the AI card's.
     version = models.PositiveIntegerField(default=1)
-    # Where the rendered file lives (a storage reference; the backend holds the
-    # bytes of `document` and `file_ref` names the key for a future object store).
+    # Where the rendered file lives (a storage reference; `file_ref` names the
+    # key and the backend holds the bytes of `document`).
     file_ref = models.CharField(max_length=255, blank=True, default="")
     # The immutable generation snapshot: the project's ORM data (version ref,
     # controls coverage, objectives matrix, evaluations, layout + blocks) frozen
@@ -101,7 +101,7 @@ class Report(models.Model):
     snapshot_checksum = models.CharField(max_length=64, blank=True, default="")
     # The rendered document bytes (a real PDF or DOCX); null while generation has
     # not produced a document. `document_pdf` holds the PDF companion of a Word
-    # report (the pilot's "a Word report also gets a PDF copy").
+    # report (a Word report also gets a PDF copy).
     document = models.BinaryField(null=True, blank=True)
     document_pdf = models.BinaryField(null=True, blank=True)
     #: sha256 of the primary document bytes.
@@ -119,7 +119,7 @@ class Report(models.Model):
 
 
 class ProjectReportSettings(models.Model):
-    """A project's report defaults (B5): the format and sections a generate
+    """A project's report defaults: the format and sections a generate
     call falls back to when it does not pick its own."""
 
     pid = models.UUIDField(default=uuid.uuid4, editable=False)

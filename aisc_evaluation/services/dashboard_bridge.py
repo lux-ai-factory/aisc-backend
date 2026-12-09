@@ -1,4 +1,4 @@
-"""Tell the dashboard which projects exist (ANA-01, the pilot's `dashboard_bridge`).
+"""Tell the dashboard which projects exist.
 
 Superset keeps one set of objects per project — a connection to its database,
 datasets, a role and a dashboard — and its own bridge API makes and removes them.
@@ -8,7 +8,7 @@ The platform calls that bridge, with a shared token, `X-AISC-Bridge-Token`:
     DELETE /api/v1/aisc_project/<pid>                              unregister
     PUT    /api/v1/aisc_project/<pid>/plugins    {"plugin", ...}    one tool's tile
 
-Two rules are ported exactly:
+Two rules hold here:
 
 * **No token, no call.** The dashboard refuses every call whose token is empty,
   and so do we: an unauthenticated call into a process that holds every

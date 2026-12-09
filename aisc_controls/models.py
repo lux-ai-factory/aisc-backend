@@ -3,12 +3,12 @@ Controls / compliance checklists, native to the backend's single DB.
 
 The controls app is a service with no UI (like qualification): the webapp
 renders, the backend owns every table. The catalogue is the centre — checklists
-are listed by and installed from the backend's catalogue (§16), and the
+are listed by and installed from the backend's catalogue, and the
 AESIA/EUSAiR checklists are synced into the catalogue tables
 (`ControlSource` / `ControlTemplate` / `ControlQuestion`) from the hosted
 catalogue by `manage.py sync_controls_catalogue`. A project's install copies a
 template into its own library (`ProjectChecklist`), answered through `Submission`
-/ `SubmissionAnswer` with the reference lifecycle (Draft -> Closed -> reopen as
+/ `SubmissionAnswer` with the lifecycle (Draft -> Closed -> reopen as
 a new version, archive).
 
 Scoring (coverage / readiness) is computed on read in
@@ -39,7 +39,7 @@ class ControlSource(Base):
 class ControlTemplate(Base):
     """One catalogue checklist (the seed data), installed into projects.
 
-    `catalogue_id` is the reference's per-checklist slug; a project's checklist
+    `catalogue_id` is the catalogue's per-checklist slug; a project's checklist
     is a copy of this row + its questions (`ControlQuestion`).
     """
 

@@ -1,6 +1,6 @@
 """
-Report blocks and the five built-in layouts (the pilot composer's palette,
-folded into this app).
+Report blocks and the five built-in layouts (the composer's palette, folded
+into this app).
 
 A layout is an ordered list of blocks ``{instance_id, block_type, options}``.
 This module is the single source of truth for the block palette the composer
@@ -8,9 +8,9 @@ offers, the options each block takes, validation, the editor's outline, and the
 read-only built-in layouts. The built-ins are code (not rows) so every project
 shares them and can only duplicate them.
 
-The block type ids and their options mirror the pilot's renderer contract
-(`apps/report-composer`, re-expressed): the composer stores the same shape and
-`services.report_render` draws each block from the frozen snapshot.
+The block type ids and their options are the renderer contract: the composer
+stores the same shape and `services.report_render` draws each block from the
+frozen snapshot.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import uuid
 
 MAX_BLOCKS = 50
 
-#: The pilot's palette groups, in the order the composer shows them.
+#: The palette groups, in the order the composer shows them.
 GROUPS = (
     "AI card",
     "Control objectives and checklists",
@@ -336,7 +336,7 @@ def _builtin(slug: str, name: str, description: str, show_index: bool, blocks: l
     }
 
 
-#: The five built-in layouts, ported from the pilot's presets.
+#: The five built-in layouts.
 BUILTIN_LAYOUTS: tuple[dict, ...] = (
     _builtin(
         "summary", "Summary",

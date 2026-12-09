@@ -78,7 +78,7 @@ class ProjectStatsPluginUsage(Schema):
     plugins: list[PluginUsageSummary]
 
 
-# --- Scoped results and the dashboard bridge (ANA-01) ---------------------------
+# --- Scoped results and the dashboard bridge ---------------------------
 
 
 class ResultsVersion(Schema):

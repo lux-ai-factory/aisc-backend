@@ -1,5 +1,5 @@
 """
-Router tests for the allowed internal hosts list (CON-01).
+Router tests for the allowed internal hosts list.
 
 Who reads and who manages it, what an entry is normalised to, what can never be
 listed however hard a caller tries, and the marked rows the page shows for an entry

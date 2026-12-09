@@ -1,5 +1,5 @@
 """
-One assessed-system identity per project (VER-01, slice 1).
+One assessed-system identity per project.
 
 The core `AISystem` is a project's assessed target; the qualification `System`
 (the AI card's subject) is optional content about it. Qualification content must

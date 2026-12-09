@@ -1,5 +1,5 @@
 """
-Assessment coverage (B4): which installed checklists and enabled plugins could
+Assessment coverage: which installed checklists and enabled plugins could
 cover each control objective.
 
 The mapping is indicative, not evidence: an objective counts a checklist or

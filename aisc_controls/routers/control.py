@@ -2,7 +2,7 @@
 Controls / compliance checklists for a project, under /projects/{pid}/controls/*.
 
 The checklist library is the catalogue templates installed into the project
-(`ProjectChecklist`); each is answered through `Submission` with the reference
+(`ProjectChecklist`); each is answered through `Submission` with the
 lifecycle (Draft -> Closed -> reopen as a new version, archive). Coverage and
 readiness are computed on read by services.controls_scoring — never stored —
 and the answers' scores are the 1-5 scale documented in Scoring.
@@ -356,9 +356,8 @@ async def submission_report(request, pid: uuid.UUID, submission_pid: uuid.UUID):
     """Build the report payload for this submission.
 
     The PDF itself is rendered by the in-repo `controls-pdf` WeasyPrint
-    service (§5); this endpoint returns the JSON payload the renderer needs so
-    the webapp (or a direct caller) can POST it and stream the PDF. Direct
-    render wiring lives in the future UI pass.
+    service; this endpoint returns the JSON payload the renderer needs so
+    the webapp (or a direct caller) can POST it and stream the PDF.
     """
     project = await _project_for(request, pid)
     sub = await (

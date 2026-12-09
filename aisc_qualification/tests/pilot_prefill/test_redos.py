@@ -1,10 +1,8 @@
 """No line of an uploaded file can make the readers backtrack for minutes.
 
-Vendored from the pilot (`aisc-qualification`, `services/prefill/tests/test_redos.py`,
-pilot branch), keeping the parts that cover the readers vendored here: the heading
-patterns and the four text readers. The parts that drive the pilot's HTTP service and
-its form-file reader are not vendored — this app serves prefill from its own router
-(see `aisc_backend/routers/qualification.py`), whose upload limits are covered there.
+These cover the readers: the heading patterns and the four text readers. The
+upload limits are covered by this app's own router (see
+`aisc_backend/routers/qualification.py`).
 
 A long run of whitespace used to cost time in the square of its length: "\\s*#*\\s*" is two
 adjacent \\s* when there is no '#', and a "\\s*" before a separator is retried at every start

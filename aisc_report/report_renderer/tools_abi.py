@@ -27,7 +27,7 @@ from aisc_evaluation.models import EvaluationInput, EvaluationPlugin
 
 logger = logging.getLogger("report_renderer")
 
-#: the measurements table shows this many rows, then "and N more" (the pilot's generic renderer)
+#: the measurements table shows this many rows, then "and N more" (the generic renderer)
 GENERIC_LIMIT = 500
 
 #: the renderer name reported when a run falls back to the generic table
@@ -88,7 +88,7 @@ def make_ctx(language: str = "en", tool_options: dict | None = None) -> SimpleNa
 def render_run(run: ToolRun, ctx=None) -> tuple[str, str]:
     """The run's section as (html, renderer name): the plugin's renderer, else the generic table.
 
-    A renderer that raises degrades to the generic table, as in the pilot — one broken plugin
+    A renderer that raises degrades to the generic table — one broken plugin
     never costs the report its whole Test results block.
     """
     ctx = ctx or make_ctx()

@@ -1,5 +1,5 @@
 """
-Explicit, immutable publication (VER-01, slice 2).
+Explicit, immutable publication.
 
 A draft is turned into a published snapshot by ONE explicit operation
 (`POST .../publish`, the same operation as `.../complete`). Once published the

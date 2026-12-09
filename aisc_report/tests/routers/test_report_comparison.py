@@ -1,6 +1,5 @@
 """
-REP-01 comparison-version rendering/validation, and the local-model run
-exclusion ported from the pilot.
+Comparison-version rendering/validation, and the local-model run exclusion.
 
 These run hermetically (no report service, no network). Auth is the dev-bypass
 mode, so the caller subject is "development".
@@ -95,7 +94,7 @@ async def _run(project, plugin_name, *, local, component, score, tool=None, when
     return evaluation
 
 
-# --- comparison-version (REP-01) ------------------------------------------------
+# --- comparison-version ---------------------------------------------------------
 
 
 class ComparisonValidationTest(TestCase):
@@ -179,7 +178,7 @@ class ComparisonDiffTest(TestCase):
         )
 
 
-# --- local-model run exclusion (pilot parity) -----------------------------------
+# --- local-model run exclusion ---------------------------------------------------
 
 
 class LocalModelExclusionTest(TestCase):

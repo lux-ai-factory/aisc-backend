@@ -214,7 +214,7 @@ class CatalogueReadThroughTest(TestCase):
         self.assertEqual(await ControlSource.objects.acount(), 0)
 
     async def test_items_carry_the_catalogue_s_own_dimensions(self):
-        """CAT-01: the listing says which trustworthiness dimensions each item is
+        """The listing says which trustworthiness dimensions each item is
         tagged with, so the surface can filter by the project's objectives."""
         controls_catalogue._list_cache = None
         with mock.patch.object(
@@ -266,7 +266,7 @@ class CatalogueReadThroughTest(TestCase):
 
     @override_settings(APP_CATALOG_URL="https://sandboxconfigurator.aifactory.lu/catalogue")
     async def test_catalogue_carries_the_published_site_url(self):
-        """CAT-01: the product links the independently published catalogue."""
+        """The product links the independently published catalogue."""
         controls_catalogue._list_cache = None
         with mock.patch.object(
             controls_catalogue, "_get_json",
@@ -354,7 +354,7 @@ class CatalogueReadThroughTest(TestCase):
         self.assertEqual(await ControlTemplate.objects.acount(), 0)
 
     async def test_the_listing_carries_the_catalogue_s_subdimension_tree(self):
-        """CAT-01: the chips can nest the catalogue's own children (its sidebar
+        """The chips can nest the catalogue's own children (its sidebar
         tree), read from the catalogue rather than invented here."""
         controls_catalogue._list_cache = None
         with mock.patch.object(
@@ -377,7 +377,7 @@ class CatalogueReadThroughTest(TestCase):
         self.assertEqual(controls["accuracy-checklist"]["subdimensions"], ["human-fallback"])
 
     async def test_a_test_item_tags_its_plugin_package_with_dimensions(self):
-        """CAT-01: the plugin side is narrowed by the same dimensions. The
+        """The plugin side is narrowed by the same dimensions. The
         loader carries none, so the package's catalogue test item supplies them."""
         controls_catalogue._list_cache = None
         loader = {

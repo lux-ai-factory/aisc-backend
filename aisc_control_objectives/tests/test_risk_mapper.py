@@ -1,8 +1,8 @@
 """
 The risk mapper, pure: what a run links, what it sends back, what it drops.
 
-The model itself is a test double (there is no model in CI); every rule the
-pilot states is exercised against `suggest` directly, so the double never
+The model itself is a test double (there is no model in CI); every rule is
+exercised against `suggest` directly, so the double never
 stands in for our own logic.
 """
 from django.test import TestCase

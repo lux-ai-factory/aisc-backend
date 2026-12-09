@@ -1,5 +1,5 @@
 """
-Assessment coverage (B4), under /projects/{pid}/assessment-coverage.
+Assessment coverage, under /projects/{pid}/assessment-coverage.
 
 One read-only endpoint mapping each control objective to the installed
 checklists and enabled plugins that could cover it (indicative keyword

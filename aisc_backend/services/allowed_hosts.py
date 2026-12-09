@@ -1,5 +1,5 @@
 """
-Allowed internal hosts (CON-01): which addresses a component may call.
+Allowed internal hosts: which addresses a component may call.
 
 The rule itself lives in ``aisc_plugin_interface.adapters.hosts`` so the backend
 and the run door share one implementation (ADR 0009, I3). This module adds the
@@ -56,8 +56,8 @@ def stack_hosts() -> set[str]:
 
 
 def floor_hosts() -> list[str]:
-    """Internal hosts the *stack* allows for every project (`CONNECTIONS_ALLOWED_HOSTS`),
-    as the pilot's non-removable `floor` rows."""
+    """Internal hosts the *stack* allows for every project (`CONNECTIONS_ALLOWED_HOSTS`);
+    non-removable `floor` rows on the allowed-hosts page."""
     configured = getattr(settings, "CONNECTIONS_ALLOWED_HOSTS", None) or []
     seen: list[str] = []
     for entry in configured:

@@ -153,10 +153,9 @@ def test_the_repo_layout_still_finds_the_shared_file():
 
 
 def _default_questions():
-    """The pilot's `tests/test_app.py::default_questions`, reading the list it
-    extracts from `src/data/keyQuestions.ts`. The extraction is done once, in
-    `default_questions.json` beside this file, because the TypeScript it reads
-    is not vendored: the values are the pilot's own, question for question."""
+    """The default form's questions, read from the list in
+    `default_questions.json` beside this file: the form's own values, question
+    for question."""
     import json
     from pathlib import Path
 
@@ -191,7 +190,7 @@ def test_annex_point_ids_equal_the_repo_json_in_order():
         from aisc_qualification.prefill.fields import ANNEX_POINT_IDS
     except ImportError as exc:
         raise AssertionError(f"prefill.fields.ANNEX_POINT_IDS is missing: {exc}")
-    # the pilot read src/data/annexPoints.json; here it is the copy vendored beside the package
+    # the copy of annexPoints.json beside the package
     from aisc_backend import prefill
 
     points = Path(prefill.__file__).resolve().parent / "annexPoints.json"

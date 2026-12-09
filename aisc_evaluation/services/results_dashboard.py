@@ -1,20 +1,18 @@
 """
-Scoped results and the analytics dashboard bridge (ANA-01).
+Scoped results and the analytics dashboard bridge.
 
-The pilot's results page is one assessed target's tools: each tool shows how many
+The results page is one assessed target's tools: each tool shows how many
 of its runs completed, failed or are still running, which helper models those runs
 used and how they reached the target, and each opens the external analytics
-dashboard already filtered on that target and AI-card version. This port keeps
-the same shape but reads it from the **evaluation-owned ORM** — never a
-third-party table and never a second DB path — and builds the dashboard links
-from a configured base URL (`RESULTS_DASHBOARD_URL`). With no base configured the
-bridge is closed and only the scoped run summary is served.
+dashboard already filtered on that target and AI-card version. It reads from the
+**evaluation-owned ORM** — never a third-party table and never a second DB path —
+and builds the dashboard links from a configured base URL
+(`RESULTS_DASHBOARD_URL`). With no base configured the bridge is closed and only
+the scoped run summary is served.
 
-Scoping by AI-card version: the unified app does not record the card version a
-run was made against, so a version scopes a run by the window it was the head of
-the card — `[this version's created_at, the next version's created_at)`. This is
-recorded as a deviation from the pilot's explicit run→version link (see
-`docs/refactor-deviations.md`).
+Scoping by AI-card version: a run is not recorded against the card version it was
+made against, so a version scopes a run by the window it was the head of the card
+— `[this version's created_at, the next version's created_at)`.
 
 A run on a locally served model is not part of the assessment record; the tools
 carry the flag (`local`) so the results page can keep it distinct, exactly as the
@@ -41,7 +39,7 @@ from aisc_backend.models.system import System, SystemVersion
 from aisc_evaluation.repositories.measurement_repository import MeasurementRepository
 from aisc_evaluation.services import dashboard_bridge, dashboard_link, report_local_runs
 
-#: EvaluationPlugin statuses, grouped the way the pilot's tiles show them.
+#: EvaluationPlugin statuses, grouped the way the results tiles show them.
 _DONE = "Done"
 _FAILED = "Failed"
 _RUNNING = ("Running", "Pending")

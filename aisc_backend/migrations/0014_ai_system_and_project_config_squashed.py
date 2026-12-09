@@ -1,4 +1,4 @@
-# Squashed migration for the AISystem feature branch.
+# Squashed migration for the AISystem and project-config schema.
 #
 # Single migration capturing the net effect of the original 0014..0022 series:
 #

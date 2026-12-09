@@ -39,7 +39,7 @@ class Questionnaire(Base):
 class QuestionnaireVersion(Base):
     """One saved revision of a questionnaire's form definition, numbered 1..n.
 
-    Append-only (B1, like SystemVersion): every edit creates a new row; the
+    Append-only (like SystemVersion): every edit creates a new row; the
     Questionnaire.definition column stays the CURRENT head (the latest
     version's definition). Reading an old number returns the form as it was.
     """
@@ -135,7 +135,7 @@ class Qualification(Base):
 
 
 class CardComponentLink(Base):
-    """Which of the engine's components an AI card's component is (pilot parity).
+    """Which of the engine's components an AI card's component is.
 
     Every save records, per card component, the engine component it stands for
     together with a **snapshot** of that component as it was then — so the

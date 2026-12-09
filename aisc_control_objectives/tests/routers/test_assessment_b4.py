@@ -1,5 +1,5 @@
 """
-Tests for the B4 assessment-coverage endpoint: per-objective priority plus the
+Tests for the assessment-coverage endpoint: per-objective priority plus the
 indicative checklist/plugin keyword matching, and project scoping.
 """
 from django.test import TestCase

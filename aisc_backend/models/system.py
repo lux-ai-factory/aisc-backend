@@ -83,8 +83,8 @@ class SystemVersion(Base):
 
     def delete(self, *args, **kwargs):
         # Append-only: a cut version is a published snapshot. Deleting the newest
-        # rows is exactly what the pilot's trigger let an older "immutable"
-        # version change again, so no version may be deleted at all.
+        # rows would let an older "immutable" version change again, so no version
+        # may be deleted at all.
         raise PublishedSnapshotError(
             "a card version is append-only and cannot be deleted"
         )

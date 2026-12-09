@@ -1,14 +1,14 @@
 """
-Scoped results + the analytics dashboard bridge (ANA-01), under /projects/{pid}/results.
+Scoped results + the analytics dashboard bridge, under /projects/{pid}/results.
 
 Project-scoped like every other project router (a stranger gets 404, a member
 reads). The run summary, the charts and the signed dashboard links are computed
 by `services.results_dashboard` from the evaluation-owned ORM; the router only
 checks the role, resolves the version and answers 404 for an unknown version.
 
-The two write endpoints tell the dashboard about this project (the pilot's
-`dashboard_bridge`): they need an editor, they are audited, and they are
-best-effort — a dashboard that is down never stops a person from working.
+The two write endpoints tell the dashboard about this project: they need an
+editor, they are audited, and they are best-effort — a dashboard that is down
+never stops a person from working.
 """
 import uuid
 
@@ -58,8 +58,7 @@ async def register_on_dashboard(request, pid: uuid.UUID):
     `"registered"` is the dashboard's answer; False means it did not take it —
     the bridge is closed (no URL or no token) or the dashboard is down — which is
     reported rather than raised: nothing in this product depends on the dashboard
-    being up. The pilot pushes this on project create; here it is explicit, so a
-    person can see the answer.
+    being up. Registration is explicit, so a person can see the answer.
     """
     project = await _project_for(request, pid, "editor")
     # the bridge call is blocking HTTP: keep it off the event loop

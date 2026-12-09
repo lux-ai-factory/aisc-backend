@@ -1,11 +1,11 @@
 """
-Assembling the versioned evidence map from the single DB (EVD-01).
+Assembling the versioned evidence map from the single DB.
 
-The router stays thin; everything the pilot's `platform_service/evidence.py`
-decides is decided here, read through the owning apps' ORM models:
+The router stays thin; everything is decided here, read through the owning
+apps' ORM models:
 
 - the AI-card versions of the project's system (`SystemVersion`);
-- the objectives step 2 selected (`ObjectiveProfile`) plus the catalogue rows,
+- the objectives the profile selected (`ObjectiveProfile`) plus the catalogue rows,
   their risks (the register) and the computed key objectives
   (`services.control_objectives`);
 - the installed tests (`Plugin`) and their runs (`EvaluationPlugin`);
@@ -340,9 +340,9 @@ async def build_map(
     def _item(kind: str, key: str) -> dict | None:
         return tests_by_key.get(key) if kind == "test" else controls_by_key.get(key)
 
-    # The objectives shown: step 2's selection plus any objective a saved link names.
-    # A project that has not chosen a profile yet is on the default one
-    # ("Fairness and oversight"), as the pilot's first assessment is.
+    # The objectives shown: the profile's selection plus any objective a saved link
+    # names. A project that has not chosen a profile yet is on the default one
+    # ("Fairness and oversight").
     selected = (
         set(profile.objectives) if profile is not None and profile.objectives else set()
     )

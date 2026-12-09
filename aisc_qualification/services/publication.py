@@ -1,8 +1,8 @@
 """
-Explicit, immutable publication of an assessed system (VER-01, slice 2).
+Explicit, immutable publication of an assessed system.
 
 A project has ONE assessed system: the core `AISystem`, reached through the
-qualification `System` (slice 1). This module owns the ONE operation that turns
+qualification `System`. This module owns the ONE operation that turns
 an editable draft into a *published snapshot* of that system: `publish` cuts the
 next `SystemVersion` and freezes the qualification row, in a single transaction.
 

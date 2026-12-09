@@ -1,7 +1,6 @@
 """Who may do what inside a project.
 
-MEMBERSHIP rules — VERBATIM PORT of the reference implementation
-(`platform/platform_service/membership.py` in feat/unified-modules). Only the pure rules live
+Only the pure rules live
 here: no database, no web framework. DB access and the endpoints live respectively in
 `aisc_backend.repositories.membership_repository` and `aisc_backend.routers.project`.
 

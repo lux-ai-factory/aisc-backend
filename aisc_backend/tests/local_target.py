@@ -1,5 +1,5 @@
 """
-A local mock target reached the way the pilot's mock targets are (CON-01).
+A local mock target reached the way a real target is.
 
 A connection may not call loopback — that is the platform itself — so a test that
 exercises the real call path binds its target on every interface and addresses it by

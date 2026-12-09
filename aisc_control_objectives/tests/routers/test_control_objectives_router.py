@@ -56,11 +56,11 @@ async def _seed_objectives():
 
 
 class ProjectDimensionsTest(TestCase):
-    """CAT-01: what "for this project" filters the catalogue by.
+    """What "for this project" filters the catalogue by.
 
     The dimensions of the project's *selected* objectives, and nothing at all
-    when it has selected none yet — the pilot's rule, which the catalogue reads
-    as "show everything" rather than "show nothing".
+    when it has selected none yet — which the catalogue reads as "show
+    everything" rather than "show nothing".
     """
 
     async def _local_objective(self, project, code, macro, text="An objective"):

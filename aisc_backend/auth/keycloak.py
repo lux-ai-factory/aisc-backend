@@ -21,7 +21,7 @@ from ninja.security import HttpBearer
 
 logger = logging.getLogger(__name__)
 
-# --- config (added to config/settings.py in step 2) ---
+# --- config (read from config/settings.py) ---
 KEYCLOAK_JWKS_URL = getattr(settings, "KEYCLOAK_JWKS_URL", "")
 KEYCLOAK_ISSUER = getattr(settings, "KEYCLOAK_ISSUER", "")
 AUTH_ENABLED = getattr(settings, "AUTH_ENABLED", False)

@@ -7,7 +7,7 @@ project. A listing may report that a key is stored and the *names* of stored sec
 headers; it can never read a value back. Resolving a value is a separate call, made
 only when the adapter is about to use it.
 
-This replaces the CON-01 `connection_secrets` service: the same store, with keys
+This replaces the `connection_secrets` service: the same store, with keys
 named after the component instead of the connection.
 """
 from __future__ import annotations

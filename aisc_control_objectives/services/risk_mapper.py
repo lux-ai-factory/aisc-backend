@@ -1,9 +1,8 @@
 """
-The risk mapper: "Suggest with AI" for the risk & control matrix (pilot parity).
+The risk mapper: "Suggest with AI" for the risk & control matrix.
 
-The pilot (`docs/appendices/2-control-objectives.md` §3) has an AI assistant
-propose, for each risk nobody linked by hand, the objectives of the profile that
-mitigate it. Every proposal must **quote the risk's chain** (the risk, its
+An AI assistant proposes, for each risk nobody linked by hand, the objectives of
+the profile that mitigate it. Every proposal must **quote the risk's chain** (the risk, its
 source, weakness, consequence, impact and controls); unknown or repeated
 objectives and wrong quotes are sent back, for at most three attempts in all;
 what still fails is dropped. Links made by hand are replaced only when the caller
@@ -25,7 +24,7 @@ from aisc_backend.services import ai_assistant
 
 logger = logging.getLogger(__name__)
 
-#: The pilot's cap: "for at most three attempts in all; what still fails is dropped".
+#: The cap: "for at most three attempts in all; what still fails is dropped".
 MAX_ATTEMPTS = 3
 
 #: The shared "no model configured" refusal (see `services.ai_assistant`).

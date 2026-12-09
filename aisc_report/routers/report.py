@@ -474,8 +474,8 @@ async def _render_report(report_pid: str, snapshot: dict, fmt: str) -> None:
     report.file_ref = f"reports/{report.project.pid}/{report.pid}.{actual_fmt}"
     report.document_checksum = _checksum_bytes(document)
     update_fields = ["document", "format", "status", "file_ref", "document_checksum"]
-    # a Word report also gets a PDF companion (the pilot's "a Word report also
-    # gets a PDF copy"); the /pdf endpoint serves it without re-rendering.
+    # a Word report also gets a PDF companion; the /pdf endpoint serves it
+    # without re-rendering.
     if actual_fmt == "docx":
         try:
             report.document_pdf, _ = await report_render.render_document(snapshot, "pdf")
@@ -550,7 +550,7 @@ async def generate_report(request, pid: uuid.UUID, data: ReportIn):
         evaluation_pids.append(str(eqid))
         selected_db_ids[evaluation.id] = str(eqid)
 
-    # a run on a local model is not part of the assessment record (pilot parity):
+    # a run on a local model is not part of the assessment record:
     # an evaluation whose runs are all local is refused when asked for by pid.
     only_local = await report_local_runs.only_local_evaluation_ids(list(selected_db_ids))
     if only_local:

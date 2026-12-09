@@ -2,7 +2,7 @@
 Assembling the report snapshot from the single DB.
 
 A report's snapshot is the point-in-time picture the report documents, so it
-can be generated (PDF/HTML) by the headless service and re-read even after the
+can be generated (PDF/HTML) and re-read even after the
 project changes:
   - the latest card-version ref (and the AI card it produced, for the report's
     card section, with the card's knowledge graph as plain nodes/edges);
@@ -65,9 +65,9 @@ async def build_snapshot(
     other_versions: bool = False,
     compare_to: str | None = None,
 ) -> dict:
-    """Assemble the report snapshot for a project (B5: scoped to the picked
-    evaluations and sections; REP-01: scoped to a selected published version and
-    a layout, with the evidence map's coverage of that version).
+    """Assemble the report snapshot for a project, scoped to the picked
+    evaluations and sections, a selected published version and a layout, with the
+    evidence map's coverage of that version.
 
     Everything is read from the ORM here, once, at generation time; the caller
     stores the result on the `Report` row and reads it back — nothing is
@@ -215,7 +215,7 @@ async def resolve_compare_to(
 ) -> SystemVersion | None:
     """The earlier version a report compares with, or None.
 
-    The pilot's rule (``ScopedData.for_version``): the version to compare with must be a
+    The rule (``ScopedData.for_version``): the version to compare with must be a
     version of the same project numbered *below* the pinned one; anything else is refused.
     """
     if not compare_to:
@@ -241,7 +241,7 @@ async def _comparison(
     coverage: list[dict],
     matrix: list[dict],
 ) -> dict | None:
-    """What changed between the compared version and the pinned one (REP-01).
+    """What changed between the compared version and the pinned one.
 
     Both versions' evidence maps are read from the ORM and diffed by objective: an
     objective covered now but not before is `gained`, one covered before but not now is
@@ -523,7 +523,7 @@ def _evaluation_stats(rows: list[dict]) -> dict | None:
     Key results: headline numbers (observations, mean score, per-metric
     means). Detailed measurements: for the dimensions that appear most
     (category, language, ...), the average score per group — the same
-    "byX" breakdown the reference's evaluation plugins report.
+    "byX" breakdown the evaluation plugins report.
     """
     if not rows:
         return None
@@ -583,7 +583,7 @@ async def _evaluations(project: Project, evaluation_pids: list[str]) -> list[dic
         ).order_by("created_at")
     ]
     ids = [e.id for e in evaluations]
-    # a run on a local model is not part of the assessment record (pilot parity):
+    # a run on a local model is not part of the assessment record:
     # an evaluation whose runs are all local is left out, one that also has a
     # non-local run stays with the non-local run's data alone.
     only_local = await report_local_runs.only_local_evaluation_ids(ids)
@@ -658,7 +658,7 @@ async def _controls(project: Project) -> list[dict]:
                 async for a in SubmissionAnswer.objects.filter(submission=sub)
                 .select_related("question")
                 .order_by("question__order")
-            ][:1000]  # shortcut: cap like the reference block (MAX_ROWS)
+            ][:1000]  # shortcut: cap the block (MAX_ROWS)
         rows.append(
             {
                 "pid": str(cl.pid),

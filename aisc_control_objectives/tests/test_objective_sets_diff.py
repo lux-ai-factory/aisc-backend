@@ -1,4 +1,4 @@
-"""Comparing two versions of a custom objective set (QUAL-01 remainder).
+"""Comparing two versions of a custom objective set.
 
 A set's history is only useful if a reviewer can see the change itself: which rows
 appeared, which went, and — for a row whose code stayed — which fields moved.

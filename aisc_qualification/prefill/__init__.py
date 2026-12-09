@@ -5,16 +5,13 @@ contains. Rather than retyping them, upload the file: this reads what it can,
 proposes values, and the person amends them before saving. Nothing here decides
 anything on its own, and nothing is stored: the proposals go back to the form.
 
-VENDORED, not written here. Every module in this package is the pilot's own
-`services/prefill/prefill` (repo `lux-ai-factory/aisc-qualification`, branch
-`pilot`, commit 4311cab33dc2871427d222023cd6fdd139339974), taken unchanged apart
-from the import path (`prefill.X` -> `aisc_qualification.prefill.X`). The two data
-files are the pilot's too: `prefill_fields.json` and `vair_vocab.json`
-(`src/data/`, same commit), and `annexPoints.json` for the 14 Annex IV point ids.
-That is the point of the port — the reading rules are the pilot's, not a
-re-implementation of them.
+The modules in this package are the reading rules: `documents` reads text from
+the supported file types, `fields` proposes the form's answers, `risks` reads
+risk rows, `picks` reads the VAIR lists, and `merge` combines proposals with what
+the form already holds. The data files are `prefill_fields.json` and
+`vair_vocab.json`, plus `annexPoints.json` for the 14 Annex IV point ids.
 
-The pilot's own tests for these modules travel with them, in
+The tests for these modules live in
 `aisc_qualification/tests/pilot_prefill/`, and run against this copy:
 
     uv run --no-project --with pytest --with pypdf --with python-docx \

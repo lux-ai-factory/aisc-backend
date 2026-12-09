@@ -1,6 +1,6 @@
 """
 Which control objectives matter most: the scores behind the risk & control
-matrix. Port of the reference `prioritising.py` (kept pure and in one place).
+matrix (kept pure and in one place).
 
 What orders the objectives is the system's own risks, rated by the assessor:
 

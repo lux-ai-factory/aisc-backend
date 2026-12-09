@@ -66,7 +66,7 @@ def builtin_adapter(adapter_id: str) -> type[EndpointAdapter] | None:
 
 def adapter_class(adapter_id: str) -> type[EndpointAdapter] | None:
     """The adapter for an id: the standard library first, then any package the
-    plugin-manager discovered ships it (ADR 0009 D-19)."""
+    plugin-manager discovered ships it (ADR 0009)."""
     cls = builtin_adapter(adapter_id)
     if cls is not None:
         return cls
@@ -96,7 +96,7 @@ def builtin_data_adapter(adapter_id: str) -> type[DataAdapter] | None:
 
 def data_adapter_class(adapter_id: str) -> type[DataAdapter] | None:
     """The data adapter for an id: the standard library first, then a discovered
-    package (ADR 0009 D-19). Mirrors :func:`adapter_class` for the data kind."""
+    package (ADR 0009). Mirrors :func:`adapter_class` for the data kind."""
     cls = builtin_data_adapter(adapter_id)
     if cls is not None:
         return cls
@@ -208,7 +208,7 @@ def resolve_endpoint_adapter(
     """The endpoint adapter class for an id, or the default for a protocol.
 
     Resolved from :func:`installed_adapters` (the standard library plus every
-    discovered package, ADR 0009 D-19), so a component with no explicit
+    discovered package, ADR 0009), so a component with no explicit
     ``adapter`` still lists models through its protocol's adapter. The caller
     instantiates the class with the component's config.
     """
@@ -225,7 +225,7 @@ def validate_config(adapter_id: str, config: dict | None) -> dict:
 
     An unknown adapter (one whose package is not importable here) is stored as
     given; the worker validates it against the same ``Config`` at run time. The
-    lookup covers endpoint and data adapters (ADR 0009 D-19).
+    lookup covers endpoint and data adapters (ADR 0009).
     """
     cls = (adapter_class(adapter_id) or data_adapter_class(adapter_id)) if adapter_id else None
     if cls is None:
@@ -278,7 +278,7 @@ def target_of(component: AIComponent) -> Target:
 
 def installed_adapters() -> list[type]:
     """The standard library plus every adapter a discovered package ships (ADR
-    0009 D-19). A package that cannot be imported is skipped: the catalogue, not
+    0009). A package that cannot be imported is skipped: the catalogue, not
     this call, reports it."""
     classes: list[type] = list(BUILTIN_ADAPTERS)
     try:
@@ -499,8 +499,8 @@ async def try_component(
     params: dict | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> dict:
-    """One call through the component's adapter, as a test would make it (the
-    pilot's "Try"). Never raises for an HTTP or network failure."""
+    """One call through the component's adapter, as a test would make it.
+    Never raises for an HTTP or network failure."""
     cls = builtin_adapter(component.adapter) if component.adapter else None
     if cls is None:
         return {

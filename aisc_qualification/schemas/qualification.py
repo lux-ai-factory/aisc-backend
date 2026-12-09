@@ -1,9 +1,8 @@
 """
 Schemas for qualification + the system-versions (AI card versioning) contract.
 
-Shapes mirror the reference app's PlatformClient types so the headless service
-(discarded, but its contract lives on) and the future webapp speak the same
-JSON. A SystemVersion card shape:
+The shapes are the JSON contract the API and the webapp share. A SystemVersion
+card shape:
   pid, project_id, number, name, version, provider, description,
   created_at, created_by.
 
@@ -93,7 +92,7 @@ class DefaultQuestionnaireOut(Schema):
 
 
 class QuestionnaireVersionOut(Schema):
-    """One saved revision of a questionnaire (B1): the form as it was."""
+    """One saved revision of a questionnaire: the form as it was."""
 
     pid: uuid.UUID
     questionnaire_id: uuid.UUID
@@ -104,7 +103,7 @@ class QuestionnaireVersionOut(Schema):
 
 
 class QualificationCardIn(Schema):
-    """An edited AI card (B3): stored as a new qualification row, never in place."""
+    """An edited AI card: stored as a new qualification row, never in place."""
 
     system_card: dict[str, Any]
 
@@ -131,14 +130,12 @@ class NodesPatchIn(Schema):
 
 
 class PrefillOut(Schema):
-    """What a prefill read out of an uploaded document (the pilot's own shape).
+    """What a prefill read out of an uploaded document.
 
     Nothing is stored: the client shows what was proposed and the person accepts,
-    edits or rejects each one. The field names are the pilot's
-    (`qualification-prefill`), so what it means here is what it meant there:
-    `values` is the form's answers after the merge, `filled` the fields the
-    document wrote, `kept` those it left alone, and the rows and VAIR picks come
-    with the same three-way report.
+    edits or rejects each one. `values` is the form's answers after the merge,
+    `filled` the fields the document wrote, `kept` those it left alone, and the
+    rows and VAIR picks come with the same three-way report.
     """
 
     filename: str = ""
@@ -164,7 +161,7 @@ class PrefillOut(Schema):
     risks: list[dict] | None = None
     risksKept: bool = False
     risksProposed: int = 0
-    #: the VAIR picks the document named, by the pilot's own names
+    #: the VAIR picks the document named, by the reader's own names
     picks: dict = {}
     picksProposed: int = 0
     #: questions this document said nothing about, in form order

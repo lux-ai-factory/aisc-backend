@@ -2,7 +2,7 @@
 Tests for controls / compliance checklists + the catalogue surface.
 
 Covers: catalogue list (fixture templates, data normally synced from the hosted
-catalogue), install into a project's library (idempotent), the reference export
+catalogue), install into a project's library (idempotent), the export
 package shape, the submissions lifecycle (draft -> answers -> close ->
 reopen-as-new-version), coverage/readiness scoring, and project scoping (a
 stranger gets 404).
@@ -93,7 +93,7 @@ class CatalogueTest(TestCase):
         )
         first = resp.json()["controls"][0] if resp.json()["controls"] else {}
         self.assertIn("title", first)
-        # the consolidated tags (topic/source/scope) are surfaced
+        # the combined tags (topic/source/scope) are surfaced
         self.assertIn("tags", first)
         self.assertTrue(first["tags"])
         # listing must not store anything
@@ -206,7 +206,7 @@ class ExportContractTest(TestCase):
             )
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
-        # the InstallPackage shape the reference /api/install consumed
+        # the install-package shape: {meta, questions}
         self.assertEqual(body["meta"]["catalogueId"], "risk-management-checklist")
         self.assertIn("sourceName", body["meta"])
         self.assertIn("title", body["meta"])

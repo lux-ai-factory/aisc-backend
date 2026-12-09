@@ -1,5 +1,5 @@
 """
-"Suggest with AI" on the risk & control matrix (pilot parity), through the router.
+"Suggest with AI" on the risk & control matrix, through the router.
 
 The model itself is a test double (there is no model in CI) and it is patched at
 the *model boundary* only: `risk_mapper.resolve_proposer`, the function that

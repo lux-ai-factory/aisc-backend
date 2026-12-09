@@ -1,7 +1,7 @@
 """
 Readiness + coverage scoring for checklist submissions.
 
-Port of the reference `scoring.ts`, kept as pure functions (no DB, no store):
+The scoring rules, kept as pure functions (no DB, no store):
   coverage  = answered questions / all questions, as 0-100%
   readiness = the scored questions' 0-100%: each score on the scale with
               1 "Not started" at 0% and 5 "Optimized" at 100% ((score-1)/4),

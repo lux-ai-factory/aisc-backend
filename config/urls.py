@@ -69,7 +69,7 @@ v1_router.add_router("/projects", results_router)  # /{pid}/results (scoped resu
 v1_router.add_router("/projects", allowed_host_router)  # /{pid}/allowed-hosts/* (internal-host allowlist)
 v1_router.add_router("/projects", control_router)  # /{pid}/controls/* (library, submissions)
 v1_router.add_router("/projects", report_router)  # /{pid}/reports/* (generate, pdf)
-v1_router.add_router("/projects", assessment_router)  # /{pid}/assessment-coverage (B4)
+v1_router.add_router("/projects", assessment_router)  # /{pid}/assessment-coverage
 v1_router.add_router("", catalogue_router)  # /catalogue + /projects/{pid}/catalogue/*
 v1_router.add_router("/components", component_router)
 v1_router.add_router("", adapters_router)  # /adapters, /presets (adapter catalogue)

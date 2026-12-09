@@ -159,7 +159,7 @@ class BuiltinProfilesOut(Schema):
 class MappingSuggestionIn(Schema):
     """Ask the risk mapper for the objectives of the profile that mitigate each risk."""
 
-    #: Replace links a person made by hand too (off by default, as in the pilot).
+    #: Replace links a person made by hand too (off by default).
     also_replace_manual: bool = False
 
 
@@ -258,7 +258,7 @@ class ProjectDimensionsOut(Schema):
 
     `objectives` are the selected objectives the dimensions come from, so the
     client can say *why* the list is narrowed; an empty list means the project
-    has selected nothing yet, and the pilot's rule is then to show everything.
+    has selected nothing yet, which means show everything.
     """
 
     objectives: list[str] = []

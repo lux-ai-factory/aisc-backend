@@ -711,7 +711,7 @@ async def create_project_model(request, pid: uuid.UUID, data: AIComponentInSchem
 @router.get("/{pid}/endpoints", response=list[AIComponentOutSchema])
 async def list_project_endpoints(request, pid: uuid.UUID):
     """The project-level endpoints (judges, the AI assistant's model): components
-    not attached to the assessed system (ADR 0009 D-8)."""
+    not attached to the assessed system (ADR 0009)."""
     project = await project_repository.get(pid, True)
     await role_or_404(request, project)
     rows = [

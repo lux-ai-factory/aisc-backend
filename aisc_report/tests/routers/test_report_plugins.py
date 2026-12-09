@@ -1,6 +1,6 @@
 """
-REP-02 backend tests: how the Test results block draws each plugin's run (the eval plugin's own
-renderer when it has one, the generic measurements table otherwise), and the pilot renderer's
+Backend tests: how the Test results block draws each plugin's run (the eval plugin's own
+renderer when it has one, the generic measurements table otherwise), and the renderer's
 fidelity — WeasyPrint's page rule, the vendored CSS, SVG logos and the Word export.
 
 Hermetic: no report service (there is none, ADR 0008), no network. Auth is the dev-bypass mode.
@@ -190,12 +190,12 @@ def _snapshot(blocks=None, style=None):
 
 class RendererFidelityTest(TestCase):
 
-    async def test_the_page_rule_is_the_pilots(self):
+    async def test_the_page_rule_is_built_in(self):
         html = await renderer_document.render_html(_snapshot())
         self.assertIn("@page { size: A4; margin: 22mm 16mm 20mm 16mm;", html)
         self.assertIn("counter(page)", html)
         self.assertIn("Demo, Version 3", html)
-        # the pilot's stylesheet is inlined, not just the overrides
+        # the stylesheet is inlined, not just the overrides
         self.assertIn("--l-aif-dominant-100", html)
 
     async def test_the_style_overrides_the_look(self):

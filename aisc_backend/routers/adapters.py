@@ -16,7 +16,7 @@ router = Router(tags=["adapters"])
 async def list_adapters(request):
     """Every known adapter, keyed by package and version, with its config schema.
 
-    The response also carries the **protocol registry** (ADR 0009 D-12): the target
+    The response also carries the **protocol registry** (ADR 0009): the target
     protocols a component may be configured with, so the form renders them as a
     choice rather than a free-text field. ``face`` marks the protocols a plugin can
     be handed (the ones a slot's ``accepts`` names).

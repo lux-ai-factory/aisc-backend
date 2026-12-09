@@ -1,4 +1,4 @@
-"""The dashboard link is authenticated and scoped (ANA-01).
+"""The dashboard link is authenticated and scoped.
 
 A link carries its scope (project, AI-card version, target, tool) and an expiry,
 and is signed with the key the dashboard also holds — so it cannot be minted or

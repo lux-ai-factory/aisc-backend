@@ -2,9 +2,8 @@
 The versioned evidence map: which tests and checklist answers stand as evidence
 for which control objectives, on one published AI-card version.
 
-Port of the pilot's evidence links (platform_service/evidence.py), re-expressed
-on the single DB. `control_objectives` owns the objective-to-evidence links,
-their notes and the independent review; `evaluation` owns runs/artifacts and
+`control_objectives` owns the objective-to-evidence links, their notes and the
+independent review; `evaluation` owns runs/artifacts and
 `controls` owns checklist answers. Those are read here through their ORM models
 (I5: one DB, the owning app's model layer), never with raw SQL against another
 app's tables.

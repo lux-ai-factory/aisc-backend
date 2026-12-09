@@ -1,15 +1,14 @@
-"""Local-model-only runs are not part of the assessment record (pilot parity).
+"""Local-model-only runs are not part of the assessment record.
 
-The pilot's engine marks a run made against a locally served model by storing
-``{"local_model": {...}}`` as the value of the plugin's model input, and its report
-renderer leaves such runs out of every read (``report_renderer/data/engine.py``):
-a run on a local model file is not part of the assessment record, an evaluation
-whose runs are *all* local is left out of a selection and refused when asked for by
-pid, and an evaluation that also has a non-local run stays with the non-local run
-alone.
+A run made against a locally served model is marked by storing
+``{"local_model": {...}}`` as the value of the plugin's model input, and such
+runs are left out of every read: a run on a local model file is not part of the
+assessment record, an evaluation whose runs are *all* local is left out of a
+selection and refused when asked for by pid, and an evaluation that also has a
+non-local run stays with the non-local run alone.
 
-The unified app does not yet write that marker, so this is a guard that only bites
-when the marker appears; it is ported so the reporting rule matches the pilot's.
+Nothing here writes that marker, so this is a guard that only bites when it
+appears.
 """
 from __future__ import annotations
 

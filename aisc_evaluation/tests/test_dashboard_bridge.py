@@ -1,7 +1,7 @@
-"""Telling the dashboard about a project: a real call, with the token (ANA-01).
+"""Telling the dashboard about a project: a real call, with the token.
 
-The pilot's rule is that the dashboard refuses every call whose bridge token is
-empty — so our side never makes one. Everything here is checked at the process
+The dashboard refuses every call whose bridge token is empty — so our side never
+makes one. Everything here is checked at the process
 boundary: a real HTTP server on a port stands in for the dashboard's bridge, and
 the test reads what actually arrived (method, path, the token header, the body).
 Two rules are asserted on both sides of that boundary:

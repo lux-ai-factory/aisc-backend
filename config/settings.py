@@ -240,9 +240,9 @@ IMMUDB_PASSWORD = env("IMMUDB_PASSWORD", default=env("IMMUDB_ADMIN_PASSWORD", de
 # The dedicated audit database (separate from immudb's defaultdb).
 IMMUDB_DATABASE = env("IMMUDB_DATABASE", default="auditdb")
 
-# --- Connections (CON-01): which addresses a connection may call ---
+# --- Connections: which addresses a connection may call ---
 # An internal host is refused unless the project lists it (Allowed internal hosts)
-# or it is listed here for every project (the pilot's CONNECTIONS_ALLOWED_HOSTS).
+# or it is listed here for every project (CONNECTIONS_ALLOWED_HOSTS).
 CONNECTIONS_ALLOWED_HOSTS = env.list("CONNECTIONS_ALLOWED_HOSTS", default=[])
 # This deployment's own service names: a connection never reaches the platform
 # itself (docker-compose service names by default).
@@ -287,10 +287,10 @@ RESULTS_DASHBOARD_URL = env("RESULTS_DASHBOARD_URL", default="")
 RESULTS_DASHBOARD_SECRET = env("RESULTS_DASHBOARD_SECRET", default="")
 #: How long a minted link stays valid, in seconds.
 RESULTS_DASHBOARD_LINK_TTL = env.int("RESULTS_DASHBOARD_LINK_TTL", default=900)
-# The dashboard's own bridge API (the pilot's `dashboard_bridge`): the platform
-# tells Superset which projects exist, with a shared token, and the dashboard
-# refuses every call when the token is empty. Empty URL or token closes our side
-# too — we never call it without a token.
+# The dashboard's own bridge API: the platform tells Superset which projects
+# exist, with a shared token, and the dashboard refuses every call when the
+# token is empty. Empty URL or token closes our side too — we never call it
+# without a token.
 RESULTS_DASHBOARD_BRIDGE_URL = env("RESULTS_DASHBOARD_BRIDGE_URL", default="")
 RESULTS_DASHBOARD_BRIDGE_TOKEN = env("RESULTS_DASHBOARD_BRIDGE_TOKEN", default="")
 # --- The risk mapper's model (read by services.risk_mapper) ---

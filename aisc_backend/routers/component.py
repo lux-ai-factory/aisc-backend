@@ -281,9 +281,9 @@ async def get_component_models_status(request, component_pid: uuid.UUID, job_id:
 async def test_component(
     request, component_pid: uuid.UUID, data: ComponentTryIn | None = None
 ):
-    """One call through the component's adapter, as a test would make it (the
-    pilot's "Try"). The allowlist is read immediately before the call out, so a
-    change to it applies to the next call with no restart."""
+    """One call through the component's adapter, as a test would make it. The
+    allowlist is read immediately before the call out, so a change to it applies
+    to the next call with no restart."""
     component = await _authorized_component(request, component_pid)
     if not component.is_endpoint:
         raise HttpError(400, "only an endpoint component can be tested")

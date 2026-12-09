@@ -1,5 +1,5 @@
 """
-CORE-01 slice 2: the newly governed mutations go through the ONE audit writer.
+The newly governed mutations go through the ONE audit writer.
 
 A membership change and a report generation each append an event to the single
 immudb ledger (aisc_backend.audit.clerk.clerk), scoped to the project; and an

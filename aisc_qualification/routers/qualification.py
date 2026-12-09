@@ -3,8 +3,7 @@ Qualification + AI-card-versioning endpoints.
 
 Serves, from the backend's own single DB, under /projects/{pid}/...:
   - system-versions (list / latest / create) — the card-version contract the
-    future webapp reads; the headless service's CardVersion shape is kept so
-    nothing downstream changes.
+    webapp reads.
   - questionnaire (get/select the project's active questionnaire) — the
     per-project choice of WHICH form a qualification is answered against.
   - qualification (orchestration and reads) — the backend owns the data; the
@@ -218,7 +217,7 @@ async def prefill_qualification(request, pid: uuid.UUID, file: File[UploadedFile
                                 current: str = Form("{}")):
     """Propose answers from an uploaded document (PDF, Word or plain text).
 
-    The pilot's own rules, text only — no model (see
+    Text rules only — no model (see
     `services.qualification_prefill`): the document's lines are read against the
     form's questions, its labelled metadata, its risks and its VAIR lists, and
     everything found is *proposed*. `current` is the form as it stands and
@@ -330,7 +329,7 @@ async def list_qualifications(request, pid: uuid.UUID):
 
 @router.post("/{pid}/qualification", response=QualificationDetailOut)
 async def save_qualification(request, pid: uuid.UUID, data: QualificationIn):
-    """Save draft answers (B2): stored with status "draft", no card is built
+    """Save draft answers: stored with status "draft", no card is built
     and no card version is bumped — only completing versions."""
     project = await _project_for(request, pid, needed="editor")
 
@@ -362,7 +361,7 @@ async def save_qualification(request, pid: uuid.UUID, data: QualificationIn):
 
 @router.post("/{pid}/qualification/{qualification_pid}/complete", response=QualificationDetailOut)
 async def complete_qualification(request, pid: uuid.UUID, qualification_pid: uuid.UUID):
-    """Complete a draft (B2): publish it as the next assessed-system version.
+    """Complete a draft: publish it as the next assessed-system version.
 
     The explicit action that cuts a version (see `services.publication`). The
     snapshot it produces is immutable, so completing twice is refused: editing or
@@ -488,7 +487,7 @@ async def reopen_qualification(request, pid: uuid.UUID, qualification_pid: uuid.
     response=list[QualificationDetailOut],
 )
 async def list_qualification_versions(request, pid: uuid.UUID, qualification_pid: uuid.UUID):
-    """The version chain of a qualification, oldest first (B2/B3): the draft
+    """The version chain of a qualification, oldest first: the draft
     plus every completed and card-edited row."""
     project = await _project_for(request, pid)
     anchor = await Qualification.objects.filter(
@@ -528,7 +527,7 @@ async def edit_qualification_card(
     request, pid: uuid.UUID, qualification_pid: uuid.UUID, data: QualificationCardIn
 ):
     """Store edited card values as a NEW qualification row on the next card
-    version (B3). The completed row is never mutated."""
+    version. The completed row is never mutated."""
     project = await _project_for(request, pid, needed="editor")
     caller = caller_of(request)
     qualification = await Qualification.objects.filter(

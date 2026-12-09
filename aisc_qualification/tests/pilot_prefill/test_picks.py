@@ -49,8 +49,8 @@ def test_lines_inside_the_components_and_risks_sections_are_not_the_system_s():
     assert picks_from_text(text) == {}
 
 
-# The pilot's `test_the_upload_returns_them` drove its HTTP service; that path is
-# this app's own router, covered by tests/routers/test_qualification_prefill.py.
+# The upload path is this app's own router, covered by
+# tests/routers/test_qualification_prefill.py.
 
 
 def test_a_document_names_the_deployer_kind():

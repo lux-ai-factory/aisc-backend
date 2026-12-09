@@ -8,7 +8,7 @@ from django.db import migrations, models
 
 
 def rename_content_types(apps, schema_editor):
-    """Move mainline content types onto the split app without losing permissions."""
+    """Move existing content types onto this app without losing permissions."""
     ContentType = apps.get_model("contenttypes", "ContentType")
     Permission = apps.get_model("auth", "Permission")
     for model_name in ['metric', 'metriccategory', 'direct', 'derived', 'evaluation', 'observation', 'measurement', 'evaluationplugin', 'evaluationinput', 'artifact']:

@@ -1,8 +1,8 @@
 """
-Pre-filling a questionnaire from an uploaded document (the pilot's rules).
+Pre-filling a questionnaire from an uploaded document.
 
-The reading rules are vendored from the pilot (`aisc_backend/prefill/`, see
-`tests/pilot_prefill/` for its own suite). What is checked here is this app's
+The reading rules live in `aisc_qualification/prefill/` (see
+`tests/pilot_prefill/` for their own suite). What is checked here is this app's
 side of it: the form's questions, the profile block, the tag sets and the risk
 rows are filled from a real document, the merge the person chose is honoured,
 and nothing is stored.
@@ -121,7 +121,7 @@ class PrefillRulesTest(TestCase):
         self.assertEqual(row["risk"], "a borderline applicant is refused")
         self.assertEqual(row["affected"], "user")
         self.assertEqual(row["impactAreas"], ["Right"])
-        # the measure the pilot's card does not ask about is left for the person
+        # the measure the card does not ask about is left for the person
         self.assertEqual(row["control"], "")
 
     def test_what_the_form_has_no_field_for_is_reported_not_dropped(self):

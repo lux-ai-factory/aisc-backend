@@ -1,5 +1,5 @@
 """
-The one table that ties our objectives to the catalogue's dimensions (CAT-01).
+The one table that ties our objectives to the catalogue's dimensions.
 
 A dimension is the catalogue's own vocabulary — its items are tagged in a
 `dimension` section — and ours is the objectives': each of the eleven AI Act

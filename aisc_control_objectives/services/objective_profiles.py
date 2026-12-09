@@ -1,9 +1,8 @@
 """
-The two built-in objective profiles (pilot parity).
+The two built-in objective profiles.
 
-The pilot's control-objectives app ships two profiles a project can start from
-(`docs/appendices/2-control-objectives.md`): **Full AI Act** (all 50 objectives)
-and **Fairness and oversight** (10). A first assessment starts on the second one,
+Two profiles a project can start from: **Full AI Act** (all 50 objectives) and
+**Fairness and oversight** (10). A first assessment starts on the second one,
 and "Change profile" switches.
 
 The 10 are the objectives of the fairness-and-oversight dimensions of the

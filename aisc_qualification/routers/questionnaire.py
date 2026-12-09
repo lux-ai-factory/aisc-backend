@@ -65,7 +65,7 @@ def _version_out(row: QuestionnaireVersion) -> QuestionnaireVersionOut:
 async def _create_version(
     questionnaire: Questionnaire, definition: dict, created_by: str
 ) -> QuestionnaireVersion:
-    """Append the next revision of a questionnaire (B1, append-only)."""
+    """Append the next revision of a questionnaire (append-only)."""
     last = await (
         QuestionnaireVersion.objects.filter(questionnaire=questionnaire)
         .order_by("-number")

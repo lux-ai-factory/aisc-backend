@@ -1,10 +1,9 @@
-"""Dissolve CON-01's Connection, Helper and RunBinding into endpoint components
+"""Dissolve the Connection, Helper and RunBinding into endpoint components
 (ADR 0009).
 
-Only unshipped unified-app data is touched, and a best-effort conversion is enough
-(ADR 0003): a dev database keeps its setup, and no preservation guarantee is
-promised. RunBinding is a snapshot the new binding replaces, so it is dropped, not
-converted.
+The conversion is best-effort (ADR 0003): a dev database keeps its setup, and no
+preservation guarantee is promised. RunBinding is a snapshot the new binding
+replaces, so it is dropped, not converted.
 """
 from django.db import migrations, models
 

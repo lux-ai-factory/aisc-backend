@@ -1,10 +1,8 @@
 """
 The caller: the handful of claims the backend makes decisions with.
 
-VERBATIM PORT of the reference implementation (`shared/identity/aisc_identity/caller.py` in
-feat/unified-modules) so both codebases make the same decisions with the same identity shape.
-Only deviation: the development fallback mirrors the reference's `development_caller`
-(AUTH_ENABLED off -> a fixed fake identity), expressed as a function instead of a service config.
+The development fallback gives a fixed fake identity when AUTH_ENABLED is off,
+expressed as a function instead of a service config.
 
 Kept to what is actually used, so a change in the identity provider touches one small shape
 rather than every service that reads a token.

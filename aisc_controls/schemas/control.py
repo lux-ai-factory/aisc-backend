@@ -28,7 +28,7 @@ class CataloguePluginOut(Schema):
 
 
 class CatalogueControlOut(Schema):
-    catalogue_id: str          # the reference's per-checklist slug
+    catalogue_id: str          # the catalogue's per-checklist slug
     title: str
     source: str
     control_topic: str
@@ -65,7 +65,7 @@ class CatalogueOut(Schema):
     #: The dimension vocabulary, REQ order, so a UI can label the slugs it filters
     dimensions: list[CatalogueDimensionOut] = []
     #: The catalogue's own sub-dimension tree: the children of the dimensions,
-    #: read from the catalogue, so the chips can nest them (the pilot's sidebar).
+    #: read from the catalogue, so the chips can nest them (the sidebar).
     subdimensions: list[CatalogueSubdimensionOut] = []
     #: The catalogue's own published site (independently published, I9): the
     #: product links to it, never fetches or stores its pages.

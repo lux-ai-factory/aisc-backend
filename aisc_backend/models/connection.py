@@ -1,5 +1,5 @@
 """
-Internal hosts a project may call (CON-01), as data.
+Internal hosts a project may call, as data.
 
 An `AllowedHost` is an internal host a project's components may call: any public
 address is reachable, an internal one only when listed here or allowed by the stack
@@ -15,7 +15,7 @@ from .common import Base
 
 
 class AllowedHost(Base):
-    """An internal host this project's components may call (CON-01).
+    """An internal host this project's components may call.
 
     Owners and admins keep this list. Only the *internal* class is listable: the
     deployment's own services, loopback and cloud metadata addresses are refused by

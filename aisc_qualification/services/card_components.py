@@ -1,15 +1,14 @@
 """
 The card's components and the engine's: which is which, and how it has changed.
 
-The pilot (`docs/appendices/1-qualify.md` §"What it produces") records on every
-save which of the engine's components (datasets, models) each of the AI card's
-components is, **with a snapshot of each**, so the system page can flag a
-component that changed in the engine since, and say which card component has no
-engine counterpart ("not in the engine"). A card component keeps a stable key
-from one version to the next.
+Every save records which of the engine's components (datasets, models) each of
+the AI card's components is, **with a snapshot of each**, so the system page can
+flag a component that changed in the engine since, and say which card component
+has no engine counterpart ("not in the engine"). A card component keeps a stable
+key from one version to the next.
 
 The engine's components here are the project's `AIComponent` rows (datasets,
-models, llm, datashape, resource) — the same ones CON-01 offers as connection
+models, llm, datashape, resource) — the same ones offered as connection
 targets — so the link is made by name, or by pid when the card names one.
 """
 from __future__ import annotations

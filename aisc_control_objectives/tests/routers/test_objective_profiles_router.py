@@ -1,5 +1,5 @@
 """
-The two built-in objective profiles (pilot parity).
+The two built-in objective profiles.
 
 A fresh project is on "Fairness and oversight" (the 10 objectives of the
 fairness-and-oversight dimensions); switching to "Full AI Act" selects all 50;

@@ -1,5 +1,5 @@
 """
-Schemas for the assessment-coverage surface (B4).
+Schemas for the assessment-coverage surface.
 """
 import uuid
 

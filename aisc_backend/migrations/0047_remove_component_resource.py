@@ -7,7 +7,7 @@ accepts, so a model/dataset component covers what ``resource`` used to.
 
 Existing ``resource`` rows carry no file and no adapter; delete them (and any
 evaluation inputs that still reference them, which are PROTECTed) so the choices
-change applies cleanly. Mainline installations have none.
+change applies cleanly. A standard installation has none.
 """
 from django.db import migrations, models
 

@@ -1,12 +1,12 @@
 """
 The component migrations, exercised on the real schema (ADR 0009).
 
-* The mainline ``llm`` component is a type the upgrade must preserve: 0043 turns
+* The ``llm`` component is a type the upgrade must preserve: 0043 turns
   it into an ``endpoint`` (``openai-chat``, preset ``llm``) and its reverse
   restores it.
-* The unshipped unified-app ``Connection``/``Helper`` rows are converted to
-  endpoint components and their secrets re-keyed, then the tables are dropped
-  (a best-effort conversion is enough, ADR 0003).
+* The ``Connection``/``Helper`` rows are converted to endpoint components and
+  their secrets re-keyed, then the tables are dropped (a best-effort conversion
+  is enough, ADR 0003).
 """
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
@@ -61,7 +61,7 @@ class LlmComponentMigrationTest(_MigrationTestCase):
         self.assertEqual(migrated.url, "https://api.example/v1")
         self.assertEqual(migrated.secret_key, "sk-name")
 
-        # and the reverse restores the mainline shape
+        # and the reverse restores the original shape
         back_apps = self._migrate_to(BASE_LLM)
         restored = back_apps.get_model("aisc_backend", "AIComponent").objects.get(pk=component.pk)
         self.assertEqual(restored.component_type, "llm")

@@ -211,7 +211,7 @@ async def dimension_tree() -> list[dict]:
 
     The children of the dimensions, read from the catalogue itself rather than
     invented here, so the chips can nest a dimension's own sub-dimensions under
-    it (the pilot's sidebar tree).
+    it (the sidebar tree).
     """
     found: dict[str, dict] = {}
     for item in await _all_items():

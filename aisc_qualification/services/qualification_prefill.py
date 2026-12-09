@@ -1,16 +1,13 @@
 """
-Qualification prefill from an uploaded document (the pilot's rules, verbatim).
+Qualification prefill from an uploaded document.
 
-The pilot lets a person upload a PDF, a Word document or a plain text file and
-have the form pre-filled from it by **text rules** — no model. The rules are not
-re-invented here: `aisc_qualification/prefill/` is the pilot's own
-`services/prefill/prefill` package (`aisc-qualification`, `pilot` branch),
-vendored unchanged except for its import path, and this module is the one place
-the app talks to it. Its own test suite is vendored beside it
-(`tests/pilot_prefill/`) and runs against this copy, so "the rules are the
-pilot's" is checked rather than asserted.
+A person uploads a PDF, a Word document or a plain text file and the form is
+pre-filled from it by **text rules** — no model. The rules live in
+`aisc_qualification/prefill/`, and this module is the one place the app talks to
+them. Their test suite lives in `tests/pilot_prefill/` and runs against this
+copy, so the rules are checked rather than asserted.
 
-What the pilot's rules do, in one line each:
+What the rules do, in one line each:
 
 * `documents.read_document` — the text of a .txt/.md/.markdown/.text/.pdf/.docx,
   with the cp1252 fallback and the .docx expansion cap.
@@ -28,7 +25,7 @@ What the pilot's rules do, in one line each:
 
 This app's form stores far more than prose answers: the profile block, the tag
 sets and the risk rows live inside the answers payload under `__blocks`. The
-mapping from the pilot's field names onto that storage is `PROFILE_FIELDS` and
+mapping from the reader's field names onto that storage is `PROFILE_FIELDS` and
 `TAG_FIELDS` below, and a document naming something this form has no field for
 (system name, version, provider, the VAIR purpose) is reported in `unplaced`
 rather than dropped in silence.
@@ -48,7 +45,7 @@ BLOCKS_KEY = "__blocks"
 #: The router's name for "this file cannot be read" (it answers 415).
 UnsupportedDocument = DocumentUnreadable
 
-#: The pilot reads a document a person can hand over, not a data set: 10 MiB.
+#: The upload is a document a person can hand over, not a data set: 10 MiB.
 MAX_BYTES = int(os.environ.get("PREFILL_MAX_BYTES", 10 * 1024 * 1024))
 
 
@@ -56,7 +53,7 @@ class UploadTooLarge(ValueError):
     """The upload is past MAX_BYTES, so it is never read."""
 
 
-#: The pilot's metadata field -> this form's profile block key. Four of the
+#: The reader's metadata field -> this form's profile block key. Four of the
 #: seven have a field here; see `unplaced` for the other three.
 PROFILE_FIELDS = {
     "description": "description",
@@ -65,7 +62,7 @@ PROFILE_FIELDS = {
     "intendedDeployers": "intendedDeployers",
 }
 
-#: The pilot's VAIR pick -> this form's tag set. `purpose` and the two operator
+#: The reader's VAIR pick -> this form's tag set. `purpose` and the two operator
 #: terms have no tag set here; they are reported in `unplaced`.
 TAG_FIELDS = {
     "systemType": "targetSystem",
@@ -87,7 +84,7 @@ def check_size(blob: bytes) -> None:
 
 
 def question_fields(definition: dict) -> list[dict]:
-    """The form's questions in the shape the pilot's reader takes."""
+    """The form's questions in the shape the reader takes."""
     questions = (definition or {}).get("questions")
     if not isinstance(questions, list):
         return []
@@ -144,10 +141,9 @@ def _text(value) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-#: The pilot's risk row -> this form's row. The pilot's card asks no measure
-#: against a risk (its reader recognises a document's "Control:" lines and skips
-#: them), while this form has four measure fields, so those stay blank for the
-#: person to fill in rather than being invented.
+#: The reader's risk row -> this form's row. The reader recognises a document's
+#: "Control:" lines and skips them, while this form has four measure fields, so
+#: those stay blank for the person to fill in rather than being invented.
 def our_risk_rows(rows) -> list[dict]:
     out: list[dict] = []
     for row in rows or []:
@@ -178,7 +174,7 @@ def _tag_values(value) -> list[str]:
 
 
 def _merge_tags(current: dict, proposed: dict, mode: str) -> tuple[dict, list[str]]:
-    """The tag sets after the merge: the pilot's rule, on a list of terms.
+    """The tag sets after the merge: the merge rule, on a list of terms.
 
     Under "empty" a set the form already has is kept; under "replace" the
     document's set takes its place — but only where the document named one, as

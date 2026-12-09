@@ -1,5 +1,5 @@
 """
-Native and bespoke mock targets, with a file input (ADR 0009; refactor-plan §3.1).
+Native and bespoke mock targets, with a file input (ADR 0009).
 
 The acceptance row is "real core/native/bespoke/file-input smoke paths ... the mock
 target confirms the intended request". This is that smoke, driven through the

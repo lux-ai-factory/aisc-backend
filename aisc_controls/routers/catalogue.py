@@ -1,7 +1,7 @@
 """
 The catalogue surface — where checklists and plugins are found and installed.
 
-Backend-owned (§16): the backend holds the catalogue's URL/loader and is the
+Backend-owned: the backend holds the catalogue's URL/loader and is the
 only caller of the outside world. Screens two things:
   - plugins, listed by the plugin-manager loader (local path / package registry);
   - controls (compliance checklists), read through to the hosted catalogue when
@@ -15,8 +15,7 @@ Install paths (project-scoped):
       (idempotent) or installs a plugin into the engine's loader when the item
       is a plugin package;
   GET  /projects/{pid}/catalogue/control/{slug}/export
-      -> the package shape the reference controls app's /api/install consumed
-      ({meta, questions}), kept for tooling compatibility.
+      -> the package shape ({meta, questions}), kept for tooling compatibility.
 """
 import logging
 import uuid
@@ -96,7 +95,7 @@ async def catalogue(request, kind: str = "all"):
             ]
         except controls_catalogue.CatalogueUnavailable as exc:
             logger.warning("controls catalogue unreachable; listing plugins only: %s", exc)
-    # The catalogue's own tree of sub-dimensions (the pilot's sidebar children)
+    # The catalogue's own tree of sub-dimensions (the sidebar children)
     # and its test tags, which are the only dimension a plugin package has.
     subdimensions: list[CatalogueSubdimensionOut] = []
     plugin_dimensions: dict[str, list[str]] = {}
@@ -248,8 +247,7 @@ async def install_from_catalogue(request, pid: uuid.UUID, catalogue_id: str,
 
 @router.get("/projects/{pid}/catalogue/control/{slug}/export", response=dict)
 async def export_control_package(request, pid: uuid.UUID, slug: str):
-    """The control package in the shape the reference controls app's
-    `/api/install` consumed: {meta: {catalogueId,...}, questions: [...]}.
+    """The control package in the shape {meta: {catalogueId,...}, questions: [...]}.
 
     Proxied from the hosted catalogue (the single source of truth), so an
     uninstalled checklist is also exportable.

@@ -1,10 +1,10 @@
-"""Which model an assistant talks to, and which endpoints it may not (pilot parity).
+"""Which model an assistant talks to, and which endpoints it may not.
 
 The assistants (risk mapper, card agent) all resolve their model through
 `services.ai_assistant.resolve_chat`: the project's own project-level LLM
 component first, the stack setting second, and an out-and-out refusal when neither
 is set up. The component is the project's own endpoint, so it goes through the same
-allowed-hosts door as a component test (CON-01) — read before the call, never after.
+allowed-hosts door as a component test — read before the call, never after.
 """
 from django.test import TestCase, override_settings
 
@@ -25,7 +25,7 @@ async def _project(name="assistant", role=MembershipRole.Owner):
 
 
 async def _model_endpoint(project, name, url, *, model="", key=None):
-    """A project-level OpenAI-compatible endpoint component (ADR 0009 D-8)."""
+    """A project-level OpenAI-compatible endpoint component (ADR 0009)."""
     component = await AIComponent.objects.acreate(
         project=project, system=None, name=name, description="",
         component_type=AIComponentType.ENDPOINT, url=url,

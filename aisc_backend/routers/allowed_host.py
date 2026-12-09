@@ -1,10 +1,10 @@
 """
-Allowed internal hosts (CON-01) under `/projects/{pid}/allowed-hosts/...`.
+Allowed internal hosts under `/projects/{pid}/allowed-hosts/...`.
 
 A connection may call any public address; an internal one (a private network, the
 Docker host, a machine on the LAN) only when the project lists it here or the stack
 allows it for every project. This is a *door* rule, read immediately before every
-call out, so a change applies to the next call with no restart — the pilot's promise.
+call out, so a change applies to the next call with no restart.
 
 Three classes cannot be listed at all and are refused where they are typed: loopback
 (the platform itself), cloud metadata addresses, and this deployment's own services.
@@ -33,7 +33,7 @@ from aisc_backend.services import allowed_hosts as service
 router = Router(tags=["connections"])
 project_repository = ProjectRepository()
 
-#: What the section tells a person, word for word from the pilot.
+#: What the section tells a person.
 RULE = (
     "A connection may call any public address. An internal one (a private network, "
     "the Docker host, a machine on your LAN) is refused unless it is listed here, as a "

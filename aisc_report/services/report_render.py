@@ -1,7 +1,7 @@
-"""The report renderer: the pilot's Jinja/WeasyPrint renderer, on the frozen snapshot.
+"""The report renderer: the Jinja/WeasyPrint renderer, on the frozen snapshot.
 
-REP-02: a real PDF (WeasyPrint), a real Word document (python-docx) and an HTML page, drawn
-from the pilot's vendored templates and CSS (`aisc_report/report_renderer/`). No browser and
+A real PDF (WeasyPrint), a real Word document (python-docx) and an HTML page, drawn
+from the vendored templates and CSS (`aisc_report/report_renderer/`). No browser and
 no Chromium: WeasyPrint is a Python library that draws CSS itself, and cairosvg draws SVG
 (logos, charts) for the Word export. Every value comes from the snapshot, so rendering a
 published report again gives the same document.

@@ -1,7 +1,7 @@
 """
-Schemas for the versioned evidence map (EVD-01).
+Schemas for the versioned evidence map.
 
-The shape matches the pilot's evidence-map page: a selected AI-card version,
+The shape covers: a selected AI-card version,
 the objectives (with their risks and computed evidence status), the test and
 checklist tiles, the saved links, coverage, the review, and the role-appropriate
 edit/review permissions.

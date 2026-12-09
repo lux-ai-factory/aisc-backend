@@ -1,5 +1,5 @@
 """
-REP-01 / REP-02 backend tests: report layouts and blocks, the immutable ORM
+Backend tests: report layouts and blocks, the immutable ORM
 snapshot, version selection, and real PDF/Word rendering.
 
 These run hermetically: generation goes through the one in-process renderer

@@ -113,7 +113,7 @@ def _risk_version_out(v: RiskVersion) -> RiskVersionOut:
 async def _create_risk_version(
     risk: Risk, created_by: str
 ) -> RiskVersion:
-    """Append the next revision of a risk (B1, append-only)."""
+    """Append the next revision of a risk (append-only)."""
     last = await (
         RiskVersion.objects.filter(risk=risk).order_by("-number").afirst()
     )
@@ -331,7 +331,7 @@ async def rate_risk(request, pid: uuid.UUID, risk_pid: uuid.UUID, data: RiskRati
     risk = await Risk.objects.filter(project=project, pid=risk_pid).afirst()
     if risk is None:
         raise HttpError(404, "no such risk")
-    # The pilot's rating is 1..5 with an optional rationale up to 1000 characters.
+    # The rating is 1..5 with an optional rationale up to 1000 characters.
     for field, value in (("impact", data.impact), ("likelihood", data.likelihood)):
         if value is not None and not 1 <= value <= 5:
             raise HttpError(400, f"{field} must be between 1 and 5")
@@ -536,7 +536,7 @@ async def remove_mapping(request, pid: uuid.UUID, mapping_pid: uuid.UUID):
 async def project_dimensions(request, pid: uuid.UUID):
     """The trustworthiness dimensions of the project's *selected* objectives.
 
-    What the catalogue is filtered by ("For this project"), the pilot's rule:
+    What the catalogue is filtered by ("For this project"):
     a dimension is one of the eleven AI Act macro requirements, so the selected
     objectives' dimensions are what the catalogue items must carry. A project
     that has selected nothing yet gets `dimensions: []`, which the catalogue
@@ -631,8 +631,7 @@ async def control_objective_profiles(request, pid: uuid.UUID):
     """The two built-in profiles and the one this project is on.
 
     A project that has not chosen yet is on the default ("Fairness and
-    oversight": the 10 objectives of REQ1/REQ5/REQ7), as the pilot's first
-    assessment is.
+    oversight": the 10 objectives of REQ1/REQ5/REQ7).
     """
     project = await _project_for(request, pid)
     objectives = [o async for o in _visible_objectives(project)]

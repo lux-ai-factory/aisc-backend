@@ -1,12 +1,12 @@
-"""The dashboard's Redis is its own, password-protected and unpublished (ANA-01).
+"""The dashboard's Redis is its own, password-protected and unpublished.
 
-The pilot's rule, ported (``scripts/tests/test_dashboard_redis.py``): Superset's
-RedisCache unpickles what it reads, so a cache shared with anything that runs
-plugin code is an execution path into a process that holds every project's read
-credentials. Its cache must therefore be a Redis of its own — a password read
-from the container's environment (never written into the command line, where `ps`
-would show it), on a network no service running plugin code joins, publishing no
-port — and the stack must refuse to resolve without that password.
+Superset's RedisCache unpickles what it reads, so a cache shared with anything
+that runs plugin code is an execution path into a process that holds every
+project's read credentials. Its cache must therefore be a Redis of its own — a
+password read from the container's environment (never written into the command
+line, where `ps` would show it), on a network no service running plugin code
+joins, publishing no port — and the stack must refuse to resolve without that
+password.
 
 Two readings of one file, because either alone can be fooled: the compose file's
 own text, and (when the `docker compose` CLI is present) the model it resolves,

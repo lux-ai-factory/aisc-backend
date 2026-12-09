@@ -34,7 +34,7 @@ class ReportIn(Schema):
 
 
 class ReportSettingsIn(Schema):
-    """A project's report defaults (B5): format + sections used when a
+    """A project's report defaults: format + sections used when a
     generate call does not pick its own, plus the full look contract
     (what the report's cover and pages say). Empty sections means "all"."""
 
@@ -121,7 +121,7 @@ class LayoutDuplicateIn(Schema):
 
 
 class LayoutImportIn(Schema):
-    """A layout file (the pilot's export/import between projects)."""
+    """A layout file (the export/import between projects)."""
 
     name: str = ""
     description: str = ""

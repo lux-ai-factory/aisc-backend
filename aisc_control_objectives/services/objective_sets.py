@@ -1,8 +1,7 @@
-"""Comparing two versions of a custom objective set (pilot parity).
+"""Comparing two versions of a custom objective set.
 
-A set is edited as a draft and published as fixed, numbered versions
-(`docs/appendices/2-control-objectives.md`); a person changing the draft needs to
-see what they are about to change the set into. This module is the pure decision
+A set is edited as a draft and published as fixed, numbered versions; a person
+changing the draft needs to see what they are about to change the set into. This module is the pure decision
 behind that view: rows in, per-field differences out, no database, no request.
 
 Two versions are compared **by `objective_id`**: it is the row's identity inside

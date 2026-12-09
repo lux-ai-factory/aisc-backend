@@ -13,9 +13,7 @@ carries the same eleven) — `diversity-non-discrimination-fairness`,
 `societal-environmental-wellbeing` and `record-keeping` are the catalogue's own
 even where our objective titles differ ("Fairness", "…Well-being",
 "Record-keeping and Documentation Retention"). The labels are the catalogue's
-too, so the filter a person sees names the same thing the catalogue tags. The
-pilot's control-objectives service keeps the same table as its `DIMENSIONS`
-registry.
+too, so the filter a person sees names the same thing the catalogue tags.
 
 Nothing else may invent a dimension: `services.evidence_map` reads
 `dimension_of` from here, the catalogue surface reads the tags the catalogue

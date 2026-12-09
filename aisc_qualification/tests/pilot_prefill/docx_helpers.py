@@ -1,8 +1,7 @@
-"""The .docx builders the pilot's document tests use, lifted from its own suite.
+"""The .docx builders the prefill document tests use.
 
-`services/prefill/tests/test_form_import.py` (pilot branch, `aisc-qualification`)
-defines them next to the form-file tests; the document tests import them from
-there, so they are kept here instead of pulling the whole form-file suite in.
+They are kept here so the document tests do not have to pull in the whole
+form-file suite.
 """
 import io
 

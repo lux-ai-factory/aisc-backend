@@ -1,4 +1,4 @@
-"""Schemas for the allowed internal hosts list (CON-01)."""
+"""Schemas for the allowed internal hosts list."""
 from typing import Any
 
 from ninja import Schema
@@ -14,7 +14,7 @@ class AllowedHostOut(Schema):
     updated_at: Any = None
     updated_by: str = ""
     #: Why this entry can no longer take effect (it names a loopback, metadata or
-    #: deployment address), as the pilot shows it in red; None while it still may.
+    #: deployment address); None while it still may.
     denied: str | None = None
 
 

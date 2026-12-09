@@ -1,6 +1,6 @@
 """
 Tests for the control-objectives prioritising service (the math behind the
-risk & control matrix), ported from the reference's priorities.
+risk & control matrix).
 
 No DB, no network: pure functions with crafted inputs.
 """

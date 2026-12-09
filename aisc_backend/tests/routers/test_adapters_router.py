@@ -27,7 +27,7 @@ class AdaptersRouterTestCase(TestCase):
         self.assertEqual(targets.get("model"), "config")
 
     async def test_the_catalogue_lists_the_protocol_registry(self):
-        # The protocols a component may be configured with (ADR 0009 D-12).
+        # The protocols a component may be configured with (ADR 0009).
         res = await client.get("/adapters")
         self.assertEqual(res.status_code, 200, res.text)
         protocols = {p["id"]: p for p in res.json()["protocols"]}

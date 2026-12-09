@@ -1,7 +1,7 @@
-"""Compatibility shim for frozen mainline migrations 0008/0009.
+"""Compatibility shim for frozen migrations 0008/0009.
 
 The measurement validator moved to ``aisc_evaluation`` with the model, but the
-frozen mainline migrations reference this historical module path. Keep the
+frozen migrations reference this historical module path. Keep the
 path importable without reintroducing a core -> evaluation import.
 """
 

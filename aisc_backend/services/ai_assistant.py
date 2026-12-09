@@ -1,8 +1,8 @@
 """
 Which model a project's AI assistants talk to — one rule for all of them.
 
-A project registers its own model as a project-level endpoint component (ADR 0009
-D-8); a deployment may also set a stack-wide fallback. The risk mapper and the card
+A project registers its own model as a project-level endpoint component (ADR 0009);
+a deployment may also set a stack-wide fallback. The risk mapper and the card
 agent both resolve their model here, so there is exactly one answer to "which model
 does an assistant use" and exactly one way a missing model is reported
 (`NoModelConfigured`), which the endpoints turn into a 503 that says what to
@@ -26,7 +26,7 @@ class DestinationRefused(RuntimeError):
 
 
 #: The project config key naming the component an assistant should use. A
-#: ``variables`` entry whose value is the component's pid (ADR 0009 D-8).
+#: ``variables`` entry whose value is the component's pid (ADR 0009).
 ASSISTANT_SETTING_KEY = "ai_assistant"
 
 
@@ -92,7 +92,7 @@ async def resolve_chat(
     """The chat call an assistant uses: the project's own model first, the stack second.
 
     The project's model is a **project-level** ``openai-chat`` endpoint component
-    (ADR 0009 D-8) — one not attached to the assessed system. Raises
+    (ADR 0009) — one not attached to the assessed system. Raises
     `NoModelConfigured` when neither is set up, so the endpoint can say so instead
     of silently doing nothing.
     """
@@ -113,7 +113,7 @@ async def resolve_chat(
         )
     if component is not None:
         # A project-level component is the project's own endpoint, so it goes
-        # through the same door as a component test (CON-01) — read now.
+        # through the same door as a component test — read now.
         refusal = await allowed_hosts.guard_url(project, component.url)
         if refusal is not None:
             raise DestinationRefused(

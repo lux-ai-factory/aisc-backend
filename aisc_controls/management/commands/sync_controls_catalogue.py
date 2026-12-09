@@ -1,7 +1,7 @@
 """
 Upsert the controls catalogue from the hosted API into the control tables.
 
-Replaces the old vendored seed: the checklist data now lives in the hosted
+The checklist data lives in the hosted
 catalogue (AI Factory Sandbox Configurator); this command pulls it in. Running
 it again updates in place and never deletes rows (installed checklists and
 their answered questions are kept).

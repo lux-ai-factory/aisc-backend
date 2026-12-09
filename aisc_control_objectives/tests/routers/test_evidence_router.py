@@ -1,5 +1,5 @@
 """
-Router tests for the versioned evidence map (EVD-01): the map reads, the link
+Router tests for the versioned evidence map: the map reads, the link
 write (both ends project-scoped), independent review, version scoping and
 carry-forward. A stranger gets 404, a viewer reads, an editor writes.
 """
@@ -147,13 +147,13 @@ class EvidenceMapRouterTest(TestCase):
         (a rating of High or worse makes it key by default), an explicit key
         choice, or nothing — it is never a default. `linked` says a saved link
         names it. `stale` says this version no longer selects it while a saved link
-        still does. The pilot's page filters on exactly those:
+        still does. The page filters on exactly those:
 
             (!gaps || (!o.linked && !o.stale)) && (!prio || o.priority)
         """
         project = await _project("filters")
         await _objectives("O1", "O2", "O3", "O4")
-        # the version selects O1..O3; O4 is left out of step 2's selection
+        # the version selects O1..O3; O4 is left out of the selection
         await ObjectiveProfile.objects.acreate(
             project=project, name="", objectives=["O1", "O2", "O3"], key_objectives=[],
         )

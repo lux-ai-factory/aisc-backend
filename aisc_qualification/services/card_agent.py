@@ -1,5 +1,5 @@
 """
-The card agent: talking to the AI card (pilot parity).
+The card agent: talking to the AI card.
 
 On a completed qualification the person can ask the card agent about the card
 and ask it to correct it. The agent never writes: it **proposes** node changes

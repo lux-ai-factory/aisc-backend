@@ -1,5 +1,5 @@
 """
-The allowed-hosts rules (CON-01), on their own.
+The allowed-hosts rules, on their own.
 
 A connection may call any public address; an internal one only when the project
 lists it or the stack allows it for every project. Three classes can never be

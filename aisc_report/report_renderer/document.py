@@ -1,6 +1,6 @@
-"""The report document: the pilot's Jinja template and CSS, WeasyPrint and the plugin ABI.
+"""The report document: the Jinja template and CSS, WeasyPrint and the plugin ABI.
 
-`build_sections` turns the frozen snapshot into the pilot's section list (cover, chapters,
+`build_sections` turns the frozen snapshot into the section list (cover, chapters,
 appendix, the block fragments), `render_html` fills `templates/document.html.j2` and
 `render_pdf`/`render_docx` draw it with WeasyPrint / python-docx. Nothing is read from the
 project here: every value comes from the snapshot, so a published report does not change.
@@ -39,7 +39,7 @@ FEATURE_CSS_DIR = Path(__file__).resolve().parent / "templates" / "css"
 CHART_COLOURS = {"primary": "#000FDF", "text": "#000000", "grid": "#CCCCCC"}
 DEFAULT_ACCENT = "#FF007E"
 
-#: the page margins' texts (the pilot's margin_texts)
+#: the page margins' texts (the margin_texts)
 _PLACEHOLDER = re.compile(r"\{(project|version|release|layout|date)\}")
 
 _TITLE_DEFAULTS = {
@@ -99,7 +99,7 @@ def _table(headers: list[str], rows: list[list[str]]) -> str:
 
 
 def _section(block: dict, snapshot: dict, language: str) -> dict:
-    """One layout block as a pilot section. `html` is filled in later for the async ones."""
+    """One layout block as a section. `html` is filled in later for the async ones."""
     options = block.get("options") or {}
     type_id = block.get("block_type") or ""
     title = options.get("title") or _TITLE_DEFAULTS.get(type_id, type_id.replace("_", " ").title())
@@ -295,8 +295,8 @@ async def _test_results(snapshot: dict, language: str, t) -> str:
                 "date": (entry.get("created_at") or "")[:19].replace("T", " "),
                 "short": str(entry.get("pid"))[:8],
                 "runs": runs,
-                # the pilot prints observations not tied to any tool here; the unified app
-                # cannot tell an untagged observation from a run's, so it prints none.
+                # observations not tied to any tool are not printed here: an untagged
+                # observation cannot be told apart from a run's, so none are printed.
                 "unmatched": "",
             }
         )

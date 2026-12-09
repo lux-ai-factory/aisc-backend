@@ -1,21 +1,14 @@
-"""The dashboard link: what it is scoped to, and who may use it (ANA-01).
+"""The dashboard link: what it is scoped to, and who may use it.
 
-The pilot's dashboard sits behind its own gateway: people sign in once at
-Keycloak, the gateway verifies the access token and hands Superset the verified
-name, and the platform tells the dashboard about every project with a shared
-bridge token (`DASHBOARD_BRIDGE_TOKEN`) — a dashboard whose bridge refuses every
-call when the token is empty.
-
-The unified app keeps that rule on its own side, in the one place a link is
-minted: a link carries its **scope** (project, AI-card version, target, tool) and
-an **expiry**, and is signed with a shared key (`RESULTS_DASHBOARD_SECRET`) that
-the dashboard (or the proxy in front of it) also holds. So a link is
-authenticated — it cannot be minted or edited without the key — and scoped — the
-signature covers exactly the scope, and a link for one project verifies for that
-project only. **With no key configured no link is minted at all**: an
-unauthenticated link to a dashboard holding every project's data is worse than no
-link. The five answer shapes a verification can give are named here so a proxy
-and a test can tell them apart.
+A link is minted in one place: it carries its **scope** (project, AI-card
+version, target, tool) and an **expiry**, and is signed with a shared key
+(`RESULTS_DASHBOARD_SECRET`) that the dashboard (or the proxy in front of it)
+also holds. So a link is authenticated — it cannot be minted or edited without
+the key — and scoped — the signature covers exactly the scope, and a link for one
+project verifies for that project only. **With no key configured no link is
+minted at all**: an unauthenticated link to a dashboard holding every project's
+data is worse than no link. The five answer shapes a verification can give are
+named here so a proxy and a test can tell them apart.
 """
 from __future__ import annotations
 

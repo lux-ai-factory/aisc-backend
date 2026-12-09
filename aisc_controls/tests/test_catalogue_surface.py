@@ -1,6 +1,6 @@
-"""One catalogue surface: one route module, one store, no second path (CAT-01).
+"""One catalogue surface: one route module, one store, no second path.
 
-CAT-01 is "one catalogue surface": a project discovers tests and checklists in
+One catalogue surface means a project discovers tests and checklists in
 one place and installs from it. That is a property of the *shape* of the code, so
 it is asserted on the code rather than on one flow:
 
@@ -27,7 +27,7 @@ CATALOGUE_ROUTER = "catalogue.py"
 ROUTE = re.compile(r"@router\.(get|post|put|patch|delete)\(\s*[\"']([^\"']+)[\"']")
 #: what makes a path a catalogue path: it lists, installs from or exports it
 CATALOGUE_PATH = re.compile(r"catalogue")
-#: `control-objectives/catalogue` is the objectives catalogue (QUAL-01), a
+#: `control-objectives/catalogue` is the objectives catalogue, a
 #: different catalogue of a different thing: the AI Act objectives, not the
 #: installable tests and checklists. It is expected, and named here so it cannot
 #: quietly become a second install path.
@@ -101,7 +101,7 @@ class OneCatalogueStoreTest(SimpleTestCase):
                 holding.add(model.__name__)
         self.assertEqual(holding, {"ControlTemplate"})
 
-    def test_the_pilot_private_catalogue_was_not_ported(self):
+    def test_no_private_catalogue_store(self):
         """No model, and so no table, holds a per-project copy of the catalogue."""
         names = {model.__name__.lower() for model in apps.get_models()}
         for forbidden in ("privatecatalogue", "projectcatalogue", "cataloguecopy",
