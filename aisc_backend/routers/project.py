@@ -423,14 +423,29 @@ class ValidateSourceIn(Schema):
 class ValidateSourceOut(Schema):
     exists: bool = False
     status: int | None = None
-    #: The format derived from the source URL, if any.
+    #: The format derived from the source URL path, if any (a **file** signal).
     format: str | None = None
+    #: What the address looks like (ADR 0019): ``"file"`` | ``"endpoint"`` |
+    #: ``"unknown"``. Lets the UI reason about a URL without guessing.
+    kind: str = "unknown"
+    #: The target's ``Content-Type`` from the HEAD, when it answered.
+    content_type: str | None = None
     error: str | None = None
 
 
 def _format_from_url(url: str) -> str | None:
-    """The file extension of a URL's path (lowercased), if it looks like a format."""
-    path = url.split("?", 1)[0].split("#", 1)[0].rstrip("/")
+    """The file extension of a URL's **path** (lowercased), if it looks like a format.
+
+    Only the path is considered, so a bare host (``https://example.com``) is not
+    mistaken for a ``.com`` file.
+    """
+    from urllib.parse import urlsplit
+
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        path = url
+    path = path.rstrip("/")
     name = path.rsplit("/", 1)[-1]
     if "." not in name:
         return None
@@ -438,14 +453,36 @@ def _format_from_url(url: str) -> str | None:
     return ext if ext.isalnum() and 1 <= len(ext) <= 32 else None
 
 
+#: Content types that plainly say "file", not "service" (json/html are left out:
+#: an API returns them). Used only as a secondary signal.
+_FILE_CONTENT_TYPES = frozenset({
+    "text/csv",
+    "text/tab-separated-values",
+    "application/pdf",
+    "application/zip",
+    "application/x-tar",
+    "application/octet-stream",
+    "application/vnd.ms-excel",
+})
+
+
+def _looks_like_file_content_type(content_type: str | None) -> bool:
+    if not content_type:
+        return False
+    base = content_type.split(";", 1)[0].strip().lower()
+    return base in _FILE_CONTENT_TYPES or base.startswith(("image/", "audio/", "video/"))
+
+
 @router.post("/{pid}/sources/validate", response=ValidateSourceOut)
 async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
-    """Check a source descriptor's target exists (a UI affordance, ADR 0014).
+    """Check a source descriptor's target is reachable (a UI affordance, ADR 0014/0019).
 
     Resolves the source adapter (builtin, then plugin-shipped), asks it for the
-    direct file URL (``url_for``), and does an HTTP HEAD with the bearer token
-    decrypted only here. The token is never logged, returned, or echoed (I7); a
-    source with no URL (e.g. ``upload``) is reported as "exists" with no status.
+    direct URL (``url_for``) and does an HTTP HEAD with the bearer token decrypted
+    only here. The token is never logged, returned, or echoed (I7). The result is a
+    neutral **reachability** answer plus a derived ``kind`` (``file``/``endpoint``/
+    ``unknown``) so the UI can tell a file address from a live service; a source
+    with no URL (e.g. ``upload``) is reported as reachable with no signal.
     """
     project = await project_repository.get(pid)
     await role_or_404(request, project)
@@ -459,7 +496,7 @@ async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
     url = source.url_for(data.source_config or {}, context=context)
     fmt = _format_from_url(url) if url else None
     if not url:
-        return ValidateSourceOut(exists=True, status=None, format=None, error=None)
+        return ValidateSourceOut(exists=True, status=None, format=None, kind="unknown", error=None)
 
     token = data.secret or ""
     if not token and data.secret_key:
@@ -473,15 +510,27 @@ async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
         )
         # Some servers reject HEAD; a reachable URL that answers is "exists".
         exists = 200 <= response.status_code < 400 or response.status_code in (405, 501)
+        raw_content_type = (getattr(response, "headers", {}) or {}).get("content-type")
+        content_type = str(raw_content_type) if raw_content_type else None
+        # A file signal is the path's format, or a plainly-filey content type.
+        if not exists:
+            kind = "unknown"
+        elif fmt or _looks_like_file_content_type(content_type):
+            kind = "file"
+        else:
+            kind = "endpoint"
         return ValidateSourceOut(
             exists=exists,
             status=response.status_code,
             format=fmt,
+            kind=kind,
+            content_type=content_type,
             error=None if exists else f"HTTP {response.status_code}",
         )
     except Exception:  # noqa: BLE001 - an unreachable URL is a result, not a crash
         return ValidateSourceOut(
-            exists=False, status=None, format=fmt, error="Could not reach the URL"
+            exists=False, status=None, format=fmt, kind="unknown",
+            error="Could not reach the URL",
         )
 
 

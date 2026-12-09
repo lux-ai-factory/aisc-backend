@@ -37,10 +37,45 @@ class ValidateSourceTestCase(TestCase):
         self.assertTrue(body["exists"])
         self.assertEqual(body["status"], 200)
         self.assertEqual(body["format"], "onnx")
+        # A path with a known extension is a **file** address (ADR 0019).
+        self.assertEqual(body["kind"], "file")
         # The token is sent as a bearer header and never returned (I7).
         _, kwargs = head.call_args
         self.assertEqual(kwargs["headers"], {"Authorization": "Bearer tok"})
         self.assertNotIn("tok", res.content.decode())
+
+    async def test_a_reachable_pathless_url_is_an_endpoint(self):
+        project = await owned_project()
+        with patch("aisc_backend.routers.project.httpx.head", return_value=_Response(200)):
+            res = await client.post(
+                f"/{project.pid}/sources/validate",
+                json={"source": "url", "source_config": {"url": "https://api.test/v1"}},
+            )
+        body = res.json()
+        self.assertTrue(body["exists"])
+        self.assertIsNone(body["format"])
+        # A reachable URL with no file signal is a live **endpoint** (ADR 0019).
+        self.assertEqual(body["kind"], "endpoint")
+
+    async def test_a_file_content_type_is_a_file_signal(self):
+        project = await owned_project()
+
+        class _Typed(_Response):
+            def __init__(self, status_code: int, content_type: str):
+                super().__init__(status_code)
+                self.headers = {"content-type": content_type}
+
+        with patch(
+            "aisc_backend.routers.project.httpx.head",
+            return_value=_Typed(200, "text/csv; charset=utf-8"),
+        ):
+            res = await client.post(
+                f"/{project.pid}/sources/validate",
+                json={"source": "url", "source_config": {"url": "https://api.test/download"}},
+            )
+        body = res.json()
+        self.assertEqual(body["kind"], "file")
+        self.assertEqual(body["content_type"], "text/csv; charset=utf-8")
 
     async def test_missing_file_reports_not_exists(self):
         project = await owned_project()
@@ -53,6 +88,8 @@ class ValidateSourceTestCase(TestCase):
         self.assertFalse(body["exists"])
         self.assertEqual(body["status"], 404)
         self.assertEqual(body["format"], "csv")
+        # An unreachable target has no reachability signal.
+        self.assertEqual(body["kind"], "unknown")
         self.assertIn("404", body["error"])
 
     async def test_an_unreachable_url_is_a_result_not_a_crash(self):
@@ -75,6 +112,7 @@ class ValidateSourceTestCase(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.json()["exists"])
         self.assertIsNone(res.json()["status"])
+        self.assertEqual(res.json()["kind"], "unknown")
 
     async def test_unknown_source_is_rejected(self):
         project = await owned_project()
@@ -112,3 +150,12 @@ class ValidateSourceTestCase(TestCase):
             )
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(seen["context"].component_type, "dataset")
+
+    def test_the_format_comes_from_the_path_not_the_host(self):
+        from aisc_backend.routers.project import _format_from_url
+
+        # A bare host is not a `.co`/`.com` file.
+        self.assertIsNone(_format_from_url("https://huggingface.co"))
+        self.assertIsNone(_format_from_url("https://huggingface.co/"))
+        self.assertIsNone(_format_from_url("https://api.test/v1"))
+        self.assertEqual(_format_from_url("https://x/a/b.csv?token=1"), "csv")
