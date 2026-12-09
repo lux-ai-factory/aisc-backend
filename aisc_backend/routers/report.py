@@ -162,6 +162,8 @@ async def _render_report(report_pid: str, snapshot: dict, fmt: str) -> None:
     """Render + store the document on a 'pending' report row, flipping it to
     'generated' (with the document) or 'failed'. Async so it can run in a
     worker thread (``_launch_worker``) or be awaited directly in tests."""
+    if not await Report.objects.filter(pid=report_pid).aexists():
+        return
     try:
         project_pid = str(snapshot.get("project", {}).get("pid") or "")
         document, content_type = await report_service.generate(project_pid, snapshot, fmt)

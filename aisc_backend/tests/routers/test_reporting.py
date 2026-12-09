@@ -532,6 +532,22 @@ class ReportEndpointsTest(TestCase):
         self.assertEqual(second["version"], 2)
         self.assertEqual(other_first["version"], 1)
 
+    async def test_render_skips_when_report_deleted_before_launch(self):
+        """A report deleted before the render thread starts is never sent to
+        the renderer (no wasted generation work)."""
+        project = await _project()
+        report = await Report.objects.acreate(
+            project=project, period="P1", format="pdf",
+            status="pending", generated_by="test",
+        )
+        with mock.patch.object(
+            report_service, "generate",
+            new=mock.AsyncMock(return_value=(b"%PDF x", "application/pdf")),
+        ) as generate:
+            await report.adelete()
+            await _render_report(str(report.pid), {"project": {"pid": str(project.pid)}}, "pdf")
+            generate.assert_not_awaited()
+
     async def test_deleting_a_mid_version_report_does_not_reuse_its_number(self):
         """Versions are max(version) + 1: deleting report v2 of v1..v3 yields v4,
         never a duplicate v3 (a count-based numbering would collide)."""
