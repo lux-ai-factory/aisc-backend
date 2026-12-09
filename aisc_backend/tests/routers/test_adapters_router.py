@@ -16,15 +16,23 @@ class AdaptersRouterTestCase(TestCase):
         builtin = body["packages"]["aisc-plugin-interface"]
         entry = next(iter(builtin.values()))
         ids = {a["id"] for a in entry["adapters"]}
-        # ADR 0011: the standard library is exactly these seven.
-        self.assertEqual(ids, {"csv", "tsv", "parquet", "onnx", "openai", "rest", "a2a"})
+        # ADR 0011 + ADRs 0014/0018: the standard library is the readers
+        # (csv/tsv/parquet/onnx), the translators (openai/rest/a2a) and the
+        # sources (upload/url).
+        self.assertEqual(
+            ids,
+            {"csv", "tsv", "parquet", "onnx", "openai", "rest", "a2a", "upload", "url"},
+        )
         self.assertEqual(entry["source"], "builtin")
         # ADR 0010: every adapter manifest declares its form (`inputs`).
         openai = next(a for a in entry["adapters"] if a["id"] == "openai")
         targets = {i["key"]: i["target"] for i in openai["inputs"]}
-        self.assertEqual(targets.get("url"), "url")
-        self.assertEqual(targets.get("secret"), "secret")
         self.assertEqual(targets.get("model"), "config")
+        # ADR 0017: the target url/secret live on the `url` source, not the translator.
+        url = next(a for a in entry["adapters"] if a["id"] == "url")
+        url_targets = {i["key"]: i["target"] for i in url["inputs"]}
+        self.assertEqual(url_targets.get("url"), "url")
+        self.assertEqual(url_targets.get("secret"), "secret")
 
     async def test_the_catalogue_lists_the_protocol_registry(self):
         # The protocols a component may be configured with (ADR 0009).
