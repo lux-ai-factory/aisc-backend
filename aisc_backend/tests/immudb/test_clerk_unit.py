@@ -15,6 +15,7 @@ from datetime import datetime
 from django.test import SimpleTestCase
 
 from aisc_backend.audit import clerk as clerk_mod
+from aisc_backend.tests.immudb.fake_immudb import FakeImmudbClient
 
 
 class AuditClerkUnitTest(SimpleTestCase):
@@ -151,3 +152,17 @@ class AuditClerkUnitTest(SimpleTestCase):
         events = c.list_events(project_id="p-1")
         self.assertEqual(m.login.call_count, 2)            # initial + one re-login
         self.assertEqual([e["id"] for e in events], [1])   # the retried read returned the row
+
+    def test_list_events_limit_none_returns_everything(self):
+        """The project Logs page serves ALL rows (limit=None); a finite limit caps it."""
+        patcher = mock.patch.object(clerk_mod, "ImmudbClient", FakeImmudbClient)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        c = clerk_mod.AuditClerk()
+        for i in range(3):
+            c.write_event(actor="admin", action="run", resource_type="evaluation",
+                          resource_id=f"e-{i}", project_id="p-1")
+        all_events = c.list_events(project_id="p-1", limit=None)
+        newest = c.list_events(project_id="p-1", limit=1)
+        self.assertEqual([e["id"] for e in all_events], [3, 2, 1])  # no cap -> every row
+        self.assertEqual([e["id"] for e in newest], [3])            # finite cap -> newest only

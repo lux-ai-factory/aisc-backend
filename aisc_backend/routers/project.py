@@ -205,12 +205,13 @@ async def remove_project_member(request, pid: uuid.UUID, subject: str):
 
 
 @router.get("/{pid}/logs", response=dict)
-async def get_project_logs(request, pid: uuid.UUID, offset: int = 0, limit: int = 1000):
-    """The project's ledger events, for any member of it. Same door as
-    /audit/project/{pid}, under the project route for the webapp."""
+async def get_project_logs(request, pid: uuid.UUID):
+    """All the project's ledger events, for any member of it. Same door as
+    /audit/project/{pid}, under the project route for the webapp. Unbounded:
+    the webapp grid pages them client-side; admin /audit stays capped."""
     project = await project_repository.get(pid)
     await role_or_404(request, project)
-    return {"events": clerk.list_events(limit=limit, offset=offset, project_id=str(pid))}
+    return {"events": clerk.list_events(limit=None, project_id=str(pid))}
 
 
 @router.get("/{pid}/tasks", response=dict)
