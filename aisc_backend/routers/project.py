@@ -117,6 +117,19 @@ async def update_project(request, pid: uuid.UUID, data: ProjectInSchema):
     return updated
 
 
+@router.delete("/{pid}", response={204: None})
+async def delete_project(request, pid: uuid.UUID):
+    """Delete a project and its project-owned rows (owners and admins only)."""
+    project = await project_repository.get(pid)
+    await owner_or_403(request, project)
+    name = project.name
+    await project_repository.delete(project)
+    await sync_to_async(log_action)(
+        request, action="delete", resource_type="project",
+        resource_id=str(pid), metadata={"projectPid": str(pid), "name": name})
+    return 204, None
+
+
 @router.get("", response=list[ProjectOutSchema])
 async def get_projects(request):
     caller = caller_of(request)

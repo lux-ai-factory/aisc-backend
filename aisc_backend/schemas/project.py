@@ -14,7 +14,7 @@ class ProjectInSchema(ModelSchema):
 class ProjectOutSchema(ModelSchema):
     class Meta:
         model = Project
-        fields = ["name", "pid"]
+        fields = ["name", "pid", "description", "created_at"]
 
 class ProjectDetailsOutSchema(ModelSchema):
     components: list[AIComponentOutSchema] = Field([], alias="get_components")

@@ -3,8 +3,19 @@ from ninja.testing import TestAsyncClient
 from unittest.mock import AsyncMock, patch
 
 from aisc_backend.models import AIComponent, AIComponentType, Project, ProjectConfig, ProjectConfigCategory
-from aisc_evaluation.models import Evaluation, EvaluationPlugin, EvaluationStatus
+from aisc_evaluation.models import Artifact, Evaluation, EvaluationInput, EvaluationPlugin, EvaluationStatus
 from aisc_plugins.models import Plugin, PluginConfig
+from aisc_backend.models import AllowedHost
+from aisc_backend.models.system import System, SystemVersion
+from aisc_qualification.models import Qualification, Questionnaire
+from aisc_control_objectives.models import (
+    ControlObjective, ObjectiveProfile, Risk, RiskObjectiveMapping,
+)
+from aisc_controls.models import (
+    ControlQuestion, ControlSource, ControlTemplate, ProjectChecklist,
+    Submission, SubmissionAnswer,
+)
+from aisc_report.models import Report, ReportLayout, ProjectReportSettings
 from aisc_backend.models.ai_system import AISystem
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_backend.routers.project import router as project_router
@@ -57,6 +68,8 @@ class ProjectRouterTestCase(TestCase):
         # A project list is membership-scoped; give the (dev-bypass) caller a
         # membership so the project is visible.
         project = await project_repository.create("test")
+        project.description = "a demo project"
+        await project.asave()
         await ProjectMember.objects.acreate(
             project=project, subject="development", role=MembershipRole.Owner
         )
@@ -65,6 +78,13 @@ class ProjectRouterTestCase(TestCase):
 
         self.assertEqual(200, response.status_code)
         self.assertEqual(len(response.data), 1)
+        item = response.data[0]
+        self.assertEqual(item["description"], "a demo project")
+        self.assertIsNotNone(item["created_at"])
+        # The additive schema fields parse as a datetime and are stable.
+        parsed = ProjectOutSchema.model_validate(item)
+        self.assertEqual(parsed.description, "a demo project")
+        self.assertIsNotNone(parsed.created_at)
 
     async def test_create_project_makes_caller_owner(self):
         data = ProjectInSchema()
@@ -97,6 +117,156 @@ class ProjectRouterTestCase(TestCase):
                 await client.post('', json=data.dict())
         # the project must not be left behind ownerless
         self.assertEqual(await Project.objects.filter(name="atomic").acount(), 0)
+
+
+class ProjectDeleteRouterTestCase(TestCase):
+    async def _project_with_related_rows(self, subject="development", role=MembershipRole.Owner):
+        project = await project_repository.create("delete-me")
+        await ProjectMember.objects.acreate(project=project, subject=subject, role=role)
+        system = await AISystem.objects.acreate(project=project)
+        component = await AIComponent.objects.acreate(
+            name="Data", description="", data="s3://bucket/data.csv",
+            component_type=AIComponentType.DATASET, project=project, system=system,
+        )
+        plugin = await Plugin.objects.acreate(
+            name="DemoPlugin", display_name="Demo", description="",
+            package_name="demo-pkg", version="0.1.0", project=project,
+        )
+        plugin_config = await PluginConfig.objects.acreate(plugin=plugin, config={})
+        project_config = await ProjectConfig.objects.acreate(
+            project=project, name="Key", key="k",
+            category=ProjectConfigCategory.SECRETS, encrypted_value="cipher",
+        )
+        viewer = await ProjectMember.objects.acreate(
+            project=project, subject="viewer-subject", role=MembershipRole.Viewer,
+        )
+        evaluation = await Evaluation.objects.acreate(
+            status=EvaluationStatus.Pending, project=project,
+        )
+        evaluation_plugin = await EvaluationPlugin.objects.acreate(
+            evaluation=evaluation, plugin_config=plugin_config,
+        )
+        evaluation_input = await EvaluationInput.objects.acreate(
+            evaluation_plugin=evaluation_plugin, name="data", component=component, value={},
+        )
+        artifact = await Artifact.objects.acreate(
+            evaluation_plugin=evaluation_plugin, name="out", description="",
+            data="s3://bucket/out.json",
+        )
+        return project, {
+            "system": system, "component": component, "plugin": plugin,
+            "plugin_config": plugin_config, "project_config": project_config,
+            "viewer": viewer, "evaluation": evaluation,
+            "evaluation_plugin": evaluation_plugin,
+            "evaluation_input": evaluation_input, "artifact": artifact,
+        }
+
+    async def test_owner_can_delete_project_and_related_rows_cascade(self):
+        project, rows = await self._project_with_related_rows()
+        pid = project.pid
+
+        response = await client.delete(f"/{pid}")
+
+        self.assertEqual(204, response.status_code)
+        self.assertEqual(await Project.objects.filter(pid=pid).acount(), 0)
+        for name, row in rows.items():
+            model = type(row)
+            self.assertEqual(
+                await model.objects.filter(pk=row.pk).acount(), 0,
+                f"{name} was not deleted with the project",
+            )
+        # It is gone from the list and by-name resolves nothing.
+        listed = await client.get("")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.data, [])
+
+    async def test_delete_cascades_optional_domains_and_append_only_rows(self):
+        project = await project_repository.create("delete-full")
+        await ProjectMember.objects.acreate(
+            project=project, subject="development", role=MembershipRole.Owner
+        )
+        await AllowedHost.objects.acreate(project=project, host="box.local", note="")
+
+        system = await System.objects.acreate(project=project, name="sys", description="")
+        version = await SystemVersion.objects.acreate(
+            project=project, system=system, number=1, name="v1",
+        )
+        questionnaire = await Questionnaire.objects.acreate(
+            project=project, name="q", description="", definition={},
+        )
+        qualification = await Qualification.objects.acreate(
+            project=project, system_version=version, name="qual", description="",
+            status="completed", answers={},
+        )
+        risk = await Risk.objects.acreate(project=project, name="r", description="")
+        objective = await ControlObjective.objects.acreate(
+            project=project, name="o", description="", objective_id="CX-1",
+            macro_requirement="REQ1", text="Text", assessment_mode="Control",
+        )
+        mapping = await RiskObjectiveMapping.objects.acreate(
+            project=project, name="m", description="", risk=risk, objective=objective,
+        )
+        profile = await ObjectiveProfile.objects.acreate(
+            project=project, name="p", description="",
+        )
+
+        source = await ControlSource.objects.acreate(
+            name="src", description="", slug="delete-test-source",
+        )
+        template = await ControlTemplate.objects.acreate(
+            name="tpl", description="", catalogue_id="delete-test-checklist",
+            source=source,
+        )
+        question = await ControlQuestion.objects.acreate(
+            template=template, order=1, text="Q1",
+        )
+        checklist = await ProjectChecklist.objects.acreate(
+            project=project, name="cl", description="", template=template,
+        )
+        submission = await Submission.objects.acreate(
+            project=project, checklist=checklist,
+        )
+        answer = await SubmissionAnswer.objects.acreate(
+            submission=submission, question=question, answer="yes",
+        )
+
+        layout = await ReportLayout.objects.acreate(
+            project=project, name="layout",
+        )
+        report = await Report.objects.acreate(
+            project=project, layout=layout, snapshot={},
+        )
+        report_settings = await ProjectReportSettings.objects.acreate(project=project)
+
+        response = await client.delete(f"/{project.pid}")
+        self.assertEqual(204, response.status_code, response.content)
+
+        self.assertEqual(await Project.objects.filter(pid=project.pid).acount(), 0)
+        for row in (
+            system, version, questionnaire, qualification, risk, objective,
+            mapping, profile, checklist, submission, answer, layout, report,
+            report_settings,
+        ):
+            self.assertEqual(
+                await type(row).objects.filter(pk=row.pk).acount(), 0,
+                f"{type(row).__name__} was not deleted with the project",
+            )
+        # Shared catalogue rows survive a project teardown.
+        self.assertEqual(await ControlTemplate.objects.filter(pk=template.pk).acount(), 1)
+
+    async def test_non_member_cannot_delete_project(self):
+        project = await project_repository.create("not-mine")
+        response = await client.delete(f"/{project.pid}")
+        self.assertEqual(404, response.status_code)
+        self.assertEqual(await Project.objects.filter(pid=project.pid).acount(), 1)
+
+    async def test_editor_cannot_delete_project(self):
+        project, _ = await self._project_with_related_rows(
+            subject="development", role=MembershipRole.Editor,
+        )
+        response = await client.delete(f"/{project.pid}")
+        self.assertEqual(403, response.status_code)
+        self.assertEqual(await Project.objects.filter(pid=project.pid).acount(), 1)
 
 
 class ProjectMembershipRouterTestCase(TestCase):
