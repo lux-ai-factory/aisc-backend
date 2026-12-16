@@ -108,3 +108,46 @@ class AuditClerkUnitTest(SimpleTestCase):
         self.assertIn("project", summary)
         self.assertIn("p-9", summary)
         self.assertIn("name=Demo", summary)
+
+    def test_write_event_relogins_and_retries_on_expired_token(self):
+        """An expired immudb session (idle timeout) must not drop the event:
+        the clerk re-logins and retries the INSERT in place."""
+        c, m = self._make_clerk_with_mock(existing_dbs=[b"auditdb"])
+        failed = {"inserted": False}
+
+        def flaky(stmt, params=None):
+            if stmt.startswith("INSERT") and not failed["inserted"]:
+                failed["inserted"] = True
+                raise RuntimeError("PERMISSION_DENIED: token has expired: token validation error")
+
+        m.sqlExec.side_effect = flaky
+        c.write_event(actor="admin", action="delete", resource_type="project")
+        self.assertEqual(m.login.call_count, 2)            # initial + one re-login
+        inserts = [a for a in m.sqlExec.call_args_list if a.args[0].startswith("INSERT")]
+        self.assertEqual(len(inserts), 2)                  # failed attempt + retried insert
+        self.assertEqual(inserts[-1].kwargs["params"]["actor"], "admin")  # the retry landed
+
+    def test_list_events_relogins_when_token_dies_mid_read(self):
+        """The expiry can surface mid-iteration (immudb-py returns a lazy query
+        generator); the clerk must re-login and restart the read."""
+        c, m = self._make_clerk_with_mock(existing_dbs=[b"auditdb"])
+        now = datetime.now()
+        row = (1, now, "admin", "delete", "project", "p-1", "backend", "10.0.0.1",
+               "ok", "{}", "admin delete project p-1 via backend")
+        expired = {"n": 0}
+
+        def flaky(stmt, params=None):
+            if expired["n"] == 0:
+                expired["n"] += 1
+
+                def dead_generator():
+                    raise RuntimeError("PERMISSION_DENIED: token has expired")
+                    yield  # pragma: no cover
+
+                return dead_generator()
+            return iter([row])
+
+        m.sqlQuery.side_effect = flaky
+        events = c.list_events(project_id="p-1")
+        self.assertEqual(m.login.call_count, 2)            # initial + one re-login
+        self.assertEqual([e["id"] for e in events], [1])   # the retried read returned the row

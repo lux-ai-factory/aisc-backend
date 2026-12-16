@@ -137,6 +137,19 @@ class AuditClerk:
             self._client = client
             logger.info("immudb audit clerk ready (db=%r)", db)
 
+    def _call(self, fn):
+        """Run one client op; if the cached session token has expired (immudb
+        closes idle sessions), re-login once and retry the op in place."""
+        try:
+            return fn()
+        except Exception as e:
+            if "token has expired" not in str(e):
+                raise
+            with self._lock:
+                self._client = None
+            self.connect()
+            return fn()
+
     @staticmethod
     def _ensure_project_column(client: ImmudbClient) -> None:
         """Add `project` to a table created before the column existed.
@@ -180,7 +193,7 @@ class AuditClerk:
         self.connect()
         assert self._client is not None
         metadata = metadata or {}
-        self._client.sqlExec(
+        self._call(lambda: self._client.sqlExec(
             _INSERT,
             params={
                 "occurred_at": datetime.now(timezone.utc),
@@ -204,7 +217,7 @@ class AuditClerk:
                     metadata,
                 ),
             },
-        )
+        ))
 
     def list_events(
         self, limit: int = 100, offset: int = 0, project_id: str | None = None
@@ -221,7 +234,8 @@ class AuditClerk:
         if project_id is not None:
             sql += " WHERE project = @project"
             params = {"project": project_id}
-        rows = self._client.sqlQuery(sql + ";", params=params)
+        # Materialise inside the retry so a token expiry mid-iteration is retried too.
+        rows = self._call(lambda: list(self._client.sqlQuery(sql + ";", params=params)))
         events = []
         for r in rows:
             e = dict(zip(_SELECT_COLUMNS, r))
@@ -240,8 +254,8 @@ class AuditClerk:
         self.connect()
         assert self._client is not None
         try:
-            self._client.verifiedSet(b"audit:_integrity_probe", b"ok")
-            res = self._client.verifiedGet(b"audit:_integrity_probe")
+            self._call(lambda: self._client.verifiedSet(b"audit:_integrity_probe", b"ok"))
+            res = self._call(lambda: self._client.verifiedGet(b"audit:_integrity_probe"))
             return getattr(res, "value", None) == b"ok"
         except Exception as e:  # noqa: BLE001
             logger.warning("immudb verify() failed: %s", e)
