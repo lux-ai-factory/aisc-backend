@@ -14,9 +14,11 @@ All project-scoped: a member reads, an editor/owner writes (admin bypasses).
 """
 import json
 import uuid
+from datetime import datetime, timezone as dt_timezone
 
 from asgiref.sync import sync_to_async
 from django.db import models
+from django.http import HttpResponse
 from ninja import File, Form, Router
 from ninja.files import UploadedFile
 from ninja.errors import HttpError
@@ -48,6 +50,7 @@ from aisc_qualification.schemas.qualification import (
 from aisc_backend.services import ai_assistant
 from aisc_qualification.services import card_agent, card_components, publication, qualification_service
 from aisc_qualification.services import qualification_prefill
+from aisc_report.services import report_render
 
 router = Router(tags=["qualification"], auth=[require_flag("qualification"), KeycloakAuth()])
 
@@ -763,6 +766,242 @@ async def patch_qualification_nodes(
         answers.pop("__patch", None)
     return await _store_corrected_version(
         request, project, qualification, answers, {"nodes": sorted(patch)}
+    )
+
+
+_AI_CARD_METADATA_LABELS = {
+    "systemName": "System name",
+    "systemVersion": "System release",
+    "company": "Company (provider)",
+    "providerTerm": "Provider type",
+    "systemType": "Type of AI system",
+    "purpose": "Intended purpose",
+    "deployerTerm": "Deployer type",
+}
+
+_AI_CARD_PROFILE_LABELS = {
+    "description": "Description",
+    "targetUseCase": "Target use case",
+    "targetUsers": "Target users",
+    "intendedDeployers": "Intended deployers",
+}
+
+_AI_CARD_TAG_LABELS = {
+    "targetSystem": "Capabilities",
+    "sector": "Application domains",
+    "marketForm": "How the system reaches the market",
+    "locality": "Where the system is used",
+}
+
+_AI_CARD_RISK_LABELS = (
+    ("risk", "What could go wrong"),
+    ("source", "What causes it"),
+    ("sourceTerm", "Cause term"),
+    ("vulnerability", "Which weakness in the system makes it possible"),
+    ("consequence", "What happens as a result"),
+    ("consequenceTerm", "Consequence term"),
+    ("impactTerm", "Kind of harm"),
+    ("affected", "Who is affected"),
+)
+
+
+def _ai_card_answer_paragraphs(qualification: Qualification, definition: dict) -> list[str]:
+    """The saved answers in the order the PDF prints them: metadata, questions,
+    profile, tags, components and risks."""
+    answers = qualification.answers or {}
+    blocks = answers.get("__blocks") if isinstance(answers.get("__blocks"), dict) else {}
+
+    question_labels: dict[str, str] = {}
+    raw_questions = (definition or {}).get("questions")
+    if isinstance(raw_questions, list):
+        for question in raw_questions:
+            if not isinstance(question, dict):
+                continue
+            field = str(question.get("field") or "").strip()
+            text = str(question.get("text") or "").strip()
+            if field and text:
+                question_labels[field] = text
+
+    paragraphs: list[str] = []
+    for key, value in answers.items():
+        if key == "__blocks" or str(key).startswith("__"):
+            continue
+        if not isinstance(value, (str, int, float)):
+            continue
+        text = str(value).strip()
+        if not text:
+            continue
+        label = (
+            _AI_CARD_METADATA_LABELS.get(key)
+            or question_labels.get(key)
+            or key
+        )
+        paragraphs.append(f"{label}: {text}")
+
+    profile = blocks.get("profile") if isinstance(blocks.get("profile"), dict) else {}
+    for key, label in _AI_CARD_PROFILE_LABELS.items():
+        value = profile.get(key)
+        if isinstance(value, str) and value.strip():
+            paragraphs.append(f"{label}: {value.strip()}")
+
+    tags = blocks.get("tags") if isinstance(blocks.get("tags"), dict) else {}
+    for key, label in _AI_CARD_TAG_LABELS.items():
+        values = tags.get(key)
+        if isinstance(values, list) and values:
+            terms = [str(v).strip() for v in values if str(v).strip()]
+            if terms:
+                paragraphs.append(f"{label}: {', '.join(terms)}")
+
+    components = blocks.get("components") if isinstance(blocks.get("components"), list) else []
+    for index, row in enumerate(components, start=1):
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        details = [f"Component {index}: {name}"]
+        for key, label in (
+            ("type", "Type"),
+            ("role", "What it does"),
+            ("provider", "Who provides it"),
+            ("providerName", "Third party"),
+        ):
+            value = str(row.get(key) or "").strip()
+            if value and not (key == "providerName" and row.get("provider") != "third_party"):
+                details.append(f"{label}: {value}")
+        paragraphs.append(" · ".join(details))
+
+    risks = blocks.get("risks") if isinstance(blocks.get("risks"), list) else []
+    for index, row in enumerate(risks, start=1):
+        if not isinstance(row, dict):
+            continue
+        details: list[str] = []
+        for key, label in _AI_CARD_RISK_LABELS:
+            value = str(row.get(key) or "").strip()
+            if value:
+                details.append(f"{label}: {value}")
+        areas = row.get("impactAreas")
+        if isinstance(areas, list) and areas:
+            terms = [str(a).strip() for a in areas if str(a).strip()]
+            if terms:
+                details.append(f"What is affected: {', '.join(terms)}")
+        if details:
+            paragraphs.append(f"Risk {index}: " + " · ".join(details))
+
+    return paragraphs
+
+
+@router.get("/{pid}/qualification/{qualification_pid}/ai-card.pdf")
+async def download_ai_card_pdf(request, pid: uuid.UUID, qualification_pid: uuid.UUID):
+    """The saved AI card and its answers as a PDF, drawn by the one report renderer."""
+    project = await _project_for(request, pid)
+    qualification = await Qualification.objects.filter(
+        project=project, pid=qualification_pid
+    ).afirst()
+    if qualification is None:
+        raise HttpError(404, "no such qualification")
+
+    version = None
+    if qualification.system_version_id is not None:
+        version = await SystemVersion.objects.filter(
+            pk=qualification.system_version_id
+        ).afirst()
+
+    answers = qualification.answers or {}
+    system_name = (
+        str(answers.get("systemName") or "").strip()
+        or (version.name if version is not None else "")
+        or project.name
+    )
+    release = str(answers.get("systemVersion") or "").strip() or (
+        version.version if version is not None else ""
+    )
+    company = str(answers.get("company") or "").strip()
+
+    definition: dict = {}
+    try:
+        qid = qualification.questionnaire_id or ""
+        if not qid or qid == qualification_service.DEFAULT_QUESTIONNAIRE_ID:
+            definition = await qualification_service.get_default_questionnaire() or {}
+        else:
+            row = await _find_questionnaire(project, qid)
+            if row is not None:
+                definition = row.definition or {}
+    except Exception:  # noqa: BLE001 - question labels are a nicety, not a read failure
+        definition = {}
+
+    version_number = version.number if version is not None else None
+    revision = version.revision if version is not None else 1
+    version_label = (
+        f"Version {version_number}"
+        + (f", revision {revision}" if revision > 1 else "")
+        if version_number is not None
+        else "Draft"
+    )
+    saved_at = (
+        version.created_at.isoformat().replace("T", " ")[:16]
+        if version is not None and version.created_at
+        else ""
+    )
+    details = [
+        f"System: {system_name}",
+        f"AI card: {version_label}",
+        f"Company: {company or '—'}",
+        f"System release: {release or '—'}",
+        f"Questionnaire: {str(definition.get('name') or definition.get('questionnaireName') or 'Annex IV default')} "
+        f"v{qualification.questionnaire_version or 1}",
+    ]
+    if saved_at:
+        details.append(f"Saved: {saved_at} UTC")
+
+    paragraphs = _ai_card_answer_paragraphs(qualification, definition)
+    snapshot = {
+        "project": {
+            "pid": str(project.pid),
+            "name": project.name,
+            "description": project.description,
+        },
+        "system": {
+            "name": system_name,
+            "version": {
+                "pid": str(version.pid) if version is not None else None,
+                "number": version_number,
+                "revision": revision,
+                "name": release,
+                "provider": version.provider if version is not None else "",
+            },
+        },
+        "layout": {"name": "AI card", "revision": 1, "show_index": False, "numbering": False},
+        "blocks": [
+            {"instance_id": "heading", "block_type": "chapter", "options": {"title": "AI card"}},
+            {"instance_id": "card", "block_type": "ai_card", "options": {"title": "System and version"}},
+            {
+                "instance_id": "details",
+                "block_type": "free_text",
+                "options": {"title": "Card details", "text": "\n\n".join(details)},
+            },
+            {
+                "instance_id": "answers",
+                "block_type": "free_text",
+                "options": {
+                    "title": "Saved answers",
+                    "text": "\n\n".join(paragraphs) or "No answers were saved.",
+                },
+            },
+        ],
+        "generated_at": datetime.now(dt_timezone.utc).isoformat(),
+    }
+    content, content_type = await report_render.render_document(snapshot, "pdf")
+    suffix = (
+        f"v{version_number}" + (f"-r{revision}" if revision > 1 else "")
+        if version_number is not None
+        else "draft"
+    )
+    filename = f"ai-card-{suffix}.pdf"
+    return HttpResponse(
+        content=content,
+        content_type=content_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
