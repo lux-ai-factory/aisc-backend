@@ -1,0 +1,237 @@
+@page {
+  size: A4;
+  margin: 22mm 18mm 18mm;
+  @bottom-center {
+    content: "Page " counter(page) " of " counter(pages);
+    font-family: "Helvetica", "Arial", sans-serif;
+    font-size: 9pt;
+    color: #888;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: "Helvetica", "Arial", sans-serif;
+  font-size: 10.5pt;
+  color: #1a1a1a;
+  line-height: 1.5;
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #142b60;
+}
+
+h1 {
+  font-size: 30pt;
+  margin: 8pt 0 4pt;
+  line-height: 1.1;
+}
+
+h2 {
+  font-size: 14pt;
+  margin: 22pt 0 8pt;
+  border-bottom: 1px solid #d8dde8;
+  padding-bottom: 4pt;
+}
+
+p {
+  margin: 0 0 8pt;
+}
+ul {
+  margin: 0 0 12pt 18pt;
+  padding: 0;
+}
+li {
+  margin-bottom: 3pt;
+}
+
+.eyebrow {
+  font-size: 9pt;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #c2185b;
+  font-weight: 800;
+  margin-bottom: 8pt;
+}
+
+.subtitle {
+  color: #565656;
+  font-size: 11pt;
+  margin: 0 0 18pt;
+}
+
+.cover {
+  border-bottom: 3px solid #142b60;
+  padding-bottom: 14pt;
+  margin-bottom: 18pt;
+}
+
+table.meta {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10pt;
+  font-size: 10pt;
+}
+table.meta th,
+table.meta td {
+  text-align: left;
+  vertical-align: top;
+  padding: 5pt 8pt;
+  border-bottom: 1px solid #ecedf2;
+}
+table.meta th {
+  width: 28%;
+  color: #565656;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 9pt;
+}
+
+dl.kv {
+  margin: 8pt 0 0;
+  padding: 0;
+}
+dl.kv dt {
+  font-size: 9pt;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #565656;
+  font-weight: 700;
+  margin-top: 8pt;
+}
+dl.kv dd {
+  margin: 2pt 0 0;
+  padding: 0;
+}
+
+.finding {
+  page-break-inside: avoid;
+}
+
+.muted {
+  color: #565656;
+}
+
+footer {
+  margin-top: 24pt;
+  padding-top: 10pt;
+  border-top: 1px solid #d8dde8;
+  font-size: 9pt;
+}
+
+code {
+  background: #f4f5f9;
+  padding: 1pt 4pt;
+  border-radius: 2pt;
+  font-family: "Courier New", monospace;
+  font-size: 9pt;
+}
+
+.chip {
+  display: inline-block;
+  background: #e9eefa;
+  color: #142b60;
+  font-weight: 700;
+  padding: 2pt 8pt;
+  margin: 0 4pt 4pt 0;
+  border-radius: 12pt;
+  font-size: 9pt;
+}
+.chip--sector {
+  background: #fce7ee;
+  color: #8a1242;
+}
+
+/* Ontology section */
+.onto-pdf h3 {
+  margin: 18px 0 8px;
+  font-size: 12pt;
+}
+.onto-pdf-table,
+.onto-pdf-chain {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 10pt;
+}
+.onto-pdf-table th,
+.onto-pdf-chain th {
+  text-align: left;
+  vertical-align: top;
+  width: 130pt;
+  padding: 5pt 8pt 5pt 0;
+  border-top: 0.5pt solid #e3e6ef;
+  font-size: 8pt;
+  font-weight: 700;
+}
+.onto-pdf-table td,
+.onto-pdf-chain td {
+  padding: 5pt 0;
+  border-top: 0.5pt solid #e3e6ef;
+  font-size: 9pt;
+}
+.onto-pdf .cite {
+  display: block;
+  font-weight: 400;
+  font-size: 7pt;
+  color: #666;
+  margin-top: 2pt;
+}
+.onto-pdf-node {
+  margin-bottom: 3pt;
+  padding-left: 5pt;
+  border-left: 1.5pt solid #cccccc;
+}
+.onto-pdf-node.reviewed {
+  border-left-color: #000fdf;
+}
+.onto-pdf .term {
+  font-size: 7pt;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #000fdf;
+  margin-left: 5pt;
+}
+.onto-pdf .term.none {
+  color: #999;
+  font-style: italic;
+}
+.onto-pdf .ai-name {
+  font-size: 7pt;
+  color: #666;
+  font-style: italic;
+}
+.onto-pdf .flag {
+  font-size: 7pt;
+  color: #b00020;
+  border: 0.5pt solid #b00020;
+  border-radius: 2pt;
+  padding: 0 2pt;
+  margin-left: 3pt;
+}
+.onto-pdf .note {
+  font-size: 7.5pt;
+  color: #666;
+  margin-top: 1pt;
+}
+.onto-pdf-chain {
+  page-break-inside: avoid;
+}
+.onto-pdf-chain caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 8pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #666;
+  padding-bottom: 4pt;
+}

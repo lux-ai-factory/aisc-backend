@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>{{ card.system_name }} · AI card</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+{# A label, and the web card's marks: "AI name" while the AI drafted the name, "AI draft" for a
+   node the AI drafted, and each open flag of its review with the reason and the quote. #}
+{% macro named(n) %}{{ n.label }}{% if n.nameDrafted %} <span class="ai-name">(AI name)</span>{% endif %}
+{%- if n.provenance == 'extracted' %} <span class="ai-name">(AI draft{% if n.derivedFrom %} from {{ n.derivedFrom }}{% endif %})</span>{% endif %}
+{%- for f in n.flags %} <span class="flag">{{ {'inconsistent': 'check'}.get(f, f) }}</span>{% endfor %}
+{%- for note in n.flagNotes %}<div class="note">{{ note.why }}{% if note.quote %} &ldquo;{{ note.quote }}&rdquo;{% endif %}</div>{% endfor %}
+{%- endmacro %}
+
+<header class="cover">
+  {# "Version 1", or "Version 1, revision 2": the one name the app gives a card version and its revision #}
+  <div class="eyebrow">AI Card{% if card.card_version %} · Version {{ card.card_version }}{% if card.card_revision and card.card_revision > 1 %}, revision {{ card.card_revision }}{% endif %}{% endif %}</div>
+  <h1>{{ card.system_name }}</h1>
+  <p class="subtitle">
+    {{ card.provider }} ·
+    {# The system's own release, never with a "v": that is kept for AI card versions, and
+       providers often type one. Done here, not on the model, because the renderer passes
+       the card as a plain dict. #}
+    System release {% if card.system_version[:1] in ["v", "V"] %}{{ card.system_version[1:] }}{% else %}{{ card.system_version }}{% endif %}
+    {% if card.generated_at %}
+      · generated {{ card.generated_at }}
+    {% endif %}
+  </p>
+  {% if card.card_revision and card.card_revision > 1 %}
+  <p class="subtitle">Corrected{% if card.amend_reason %}: {{ card.amend_reason }}{% endif %}.{% if card.amend_requested_by %} Requested by {{ card.amend_requested_by }}.{% endif %}</p>
+  {% endif %}
+  {% if card.superseded %}
+  <p class="subtitle"><strong>Superseded:</strong> a later revision of this version corrected this card. It is kept as it was.</p>
+  {% endif %}
+
+  <table class="meta">
+    <tr>
+      <th>Provider</th>
+      <td>{{ card.provider }}</td>
+    </tr>
+    <tr>
+      <th>System release</th>
+      <td>{% if card.system_version[:1] in ["v", "V"] %}{{ card.system_version[1:] }}{% else %}{{ card.system_version }}{% endif %}</td>
+    </tr>
+    <tr>
+      <th>Capabilities</th>
+      <td>
+        {% for t in card.classification.target_systems %}
+          <span class="chip">{% if t.category %}{{ t.category }} / {% endif %}{{ t.subcategory }}</span>
+        {% endfor %}
+        {% if not card.classification.target_systems %}none{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th>Application domains</th>
+      <td>
+        {% for s in card.classification.sectors %}
+          <span class="chip chip--sector">{{ s }}</span>
+        {% endfor %}
+        {% if not card.classification.sectors %}none{% endif %}
+      </td>
+    </tr>
+  </table>
+</header>
+
+<section>
+  <h2>1 · Overview</h2>
+  {% if card.overview %}
+  <p>{{ card.overview }}</p>
+  {% endif %}
+  {# A form may leave these out: an empty row is left out rather than printed blank. #}
+  <dl class="kv">
+    {% if card.description %}
+    <dt>Description</dt>
+    <dd>{{ card.description }}</dd>
+    {% endif %}
+    {% if card.target_use_case %}
+    <dt>Target use case</dt>
+    <dd>{{ card.target_use_case }}</dd>
+    {% endif %}
+    {% if card.target_users %}
+    <dt>Target users</dt>
+    <dd>{{ card.target_users }}</dd>
+    {% endif %}
+  </dl>
+</section>
+
+{% for finding in card.findings %}
+<section class="finding">
+  <h2>{{ loop.index + 1 }} · {{ finding.title }}</h2>
+  <p>{{ finding.summary }}</p>
+  {% if finding.points %}
+  <ul>
+    {% for p in finding.points %}
+      <li>{{ p }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if card.ontology %}
+<section class="onto-pdf">
+  <h2>AI card</h2>
+  {% if card.ontology.coverage %}<p class="coverage">{{ card.ontology.coverage.summary }}</p>{% endif %}
+  <p class="muted">
+    This card holds {{ card.ontology.counts.nodes }} items and
+    {{ card.ontology.counts.risks }} risks.
+    {% if card.ontology.counts.reviewed %}
+      {{ card.ontology.counts.reviewed }} item(s) corrected by a reviewer.
+    {% endif %}
+    {% if card.ontology.counts.flagged %}
+      {{ card.ontology.counts.flagged }} item(s) flagged by the AI's review and not yet settled.
+    {% endif %}
+  </p>
+
+  <h3>Identification and use</h3>
+  <table class="onto-pdf-table">
+    {% for row in card.ontology.rows %}
+    <tr>
+      <th>{{ row.label }}<span class="cite">{{ row.citation }}</span></th>
+      <td>
+        {% for n in row.nodes %}
+          <div class="onto-pdf-node{% if n.provenance == 'reviewed' %} reviewed{% endif %}">
+            {{ named(n) }}
+            {% if n.vair %}<span class="term">{{ n.vair }}</span>
+            {% elif n.termExpected is false or n.termNotApplicable %}
+              {# No term exists for this node, so naming the class says more
+                 than flagging an absence nobody can fill. #}
+              <span class="term">{{ n.cls }}</span>
+            {% else %}<span class="term none">no term</span>{% endif %}
+            {% if n.provenance == 'reviewed' %}<span class="term">reviewed</span>{% endif %}
+            {% if n.reviewNote %}<div class="note">{{ n.reviewNote }}</div>{% endif %}
+          </div>
+        {% endfor %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  <h3>Risk identification</h3>
+  {% for c in card.ontology.chains %}
+  <table class="onto-pdf-chain">
+    <caption>Risk {{ loop.index }} of {{ card.ontology.chains|length }}<span class="cite">{{ c.citation }}</span></caption>
+    <tr><th>The risk</th><td>{{ named(c.risk) }}</td></tr>
+    {% if c.source %}<tr><th>Caused by</th><td>{{ named(c.source) }}</td></tr>{% endif %}
+    {% if c.vulnerability %}<tr><th>Exploiting</th><td>{{ named(c.vulnerability) }}</td></tr>{% endif %}
+    {% if c.consequence %}<tr><th>Leading to</th><td>{{ named(c.consequence) }}</td></tr>{% endif %}
+    {% if c.stakeholder %}<tr><th>Affecting</th><td>{{ named(c.stakeholder) }}{% if c.areas %}; areas: {% for a in c.areas %}{{ named(a) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</td></tr>{% endif %}
+  </table>
+  {% endfor %}
+
+  {% for s in card.ontology.additionalDocumentation %}
+  <h3>Additional documentation: {{ s.form }}</h3>
+  <dl class="kv">
+    {% for e in s.entries %}
+    <dt>{{ e.question }}{% if e.citation %}<span class="cite">{{ e.citation }}</span>{% endif %}</dt>
+    <dd>{{ e.answer }}</dd>
+    {% endfor %}
+  </dl>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section>
+  <h2>{{ card.findings|length + 2 }} · Open issues / gaps</h2>
+  {% if card.open_issues %}
+  <ul>
+    {% for issue in card.open_issues %}
+      <li>{{ issue }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No open issues recorded by the evaluator.</p>
+  {% endif %}
+</section>
+
+<footer>
+  <p class="muted">
+    This AI card was generated from a structured AI system qualification.
+    {% if card.qualification_id %}
+      Qualification ID: <code>{{ card.qualification_id }}</code>.
+    {% endif %}
+  </p>
+</footer>
+
+</body>
+</html>
