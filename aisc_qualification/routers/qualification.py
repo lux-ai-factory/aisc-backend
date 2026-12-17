@@ -60,6 +60,7 @@ def _version_out(row, project_pid: str) -> SystemVersionOut:
         pid=row.pid,
         project_id=project_pid,
         number=row.number,
+        revision=row.revision,
         name=row.name,
         version=row.version,
         provider=row.provider,
@@ -107,10 +108,16 @@ async def _find_questionnaire(project: Project, questionnaire_id: str):
 
 
 @router.get("/{pid}/system-versions", response=list[SystemVersionOut])
-async def list_system_versions(request, pid: uuid.UUID):
+async def list_system_versions(
+    request, pid: uuid.UUID, include_revisions: bool = False
+):
+    """The card versions, newest first: the latest revision of each number by
+    default, or every revision when `include_revisions=true`."""
     project = await _project_for(request, pid)
     system = await system_repository.get_or_create(project)
-    versions = system_repository.iterate_versions(system)
+    versions = system_repository.iterate_versions(
+        system, include_revisions=include_revisions
+    )
     return [_version_out(row, str(project.pid)) async for row in versions]
 
 
@@ -123,14 +130,19 @@ async def latest_system_version(request, pid: uuid.UUID):
 
 
 @router.get("/{pid}/system-versions/{number}", response=SystemVersionOut)
-async def get_system_version(request, pid: uuid.UUID, number: int):
+async def get_system_version(
+    request, pid: uuid.UUID, number: int, revision: int | None = None
+):
     """Read one published version by its number (its stable id).
 
-    A published version never moves, so this still resolves an old version even
-    after later drafts or versions exist."""
+    Defaults to the latest revision for that number; pass `?revision=N` to read
+    an earlier revision (an immutable row that stays readable)."""
     project = await _project_for(request, pid)
     system = await system_repository.get_or_create(project)
-    row = await SystemVersion.objects.filter(system=system, number=number).afirst()
+    rows = SystemVersion.objects.filter(system=system, number=number)
+    if revision is not None:
+        rows = rows.filter(revision=revision)
+    row = await rows.order_by("-revision").afirst()
     if row is None:
         raise HttpError(404, f"no version {number}")
     return _version_out(row, str(project.pid))
@@ -265,6 +277,7 @@ async def prefill_qualification(request, pid: uuid.UUID, file: File[UploadedFile
             "mode": mode,
             "proposals": len(read["proposed"]) + len(read["profileFilled"]),
             "risks": read["risksProposed"],
+            "components": read["componentsProposed"],
         },
     )
     return PrefillOut(
@@ -284,6 +297,9 @@ async def prefill_qualification(request, pid: uuid.UUID, file: File[UploadedFile
         risks=read["risks"],
         risksKept=read["risksKept"],
         risksProposed=read["risksProposed"],
+        components=read["components"],
+        componentsKept=read["componentsKept"],
+        componentsProposed=read["componentsProposed"],
         picks=read["picks"],
         picksProposed=read["picksProposed"],
         unmatched=read["unmatched"] if isinstance(questions, list) else [],
@@ -360,29 +376,46 @@ async def save_qualification(request, pid: uuid.UUID, data: QualificationIn):
 
 
 @router.post("/{pid}/qualification/{qualification_pid}/complete", response=QualificationDetailOut)
-async def complete_qualification(request, pid: uuid.UUID, qualification_pid: uuid.UUID):
+async def complete_qualification(
+    request, pid: uuid.UUID, qualification_pid: uuid.UUID, change: str = "system"
+):
     """Complete a draft: publish it as the next assessed-system version.
 
     The explicit action that cuts a version (see `services.publication`). The
     snapshot it produces is immutable, so completing twice is refused: editing or
-    reopening builds a successor instead."""
-    return await _publish_qualification(request, pid, qualification_pid, action="complete")
+    reopening builds a successor instead. `change=correction` appends a revision
+    of the latest version under the same number instead of cutting a new one."""
+    return await _publish_qualification(
+        request, pid, qualification_pid, action="complete", change=change
+    )
 
 
 @router.post("/{pid}/qualification/{qualification_pid}/publish", response=QualificationDetailOut)
-async def publish_qualification(request, pid: uuid.UUID, qualification_pid: uuid.UUID):
+async def publish_qualification(
+    request, pid: uuid.UUID, qualification_pid: uuid.UUID, change: str = "system"
+):
     """Publish a draft as the next assessed-system version (the explicit action).
 
     Same ONE transactional operation as `complete`, named for what it does: it
     cuts the next `SystemVersion` and freezes the qualification as an immutable
-    snapshot. Nothing cuts a version implicitly."""
-    return await _publish_qualification(request, pid, qualification_pid, action="publish")
+    snapshot. Nothing cuts a version implicitly. `change=correction` appends a
+    revision of the latest version (`services.publication`)."""
+    return await _publish_qualification(
+        request, pid, qualification_pid, action="publish", change=change
+    )
 
 
 async def _publish_qualification(
-    request, pid: uuid.UUID, qualification_pid: uuid.UUID, *, action: str
+    request,
+    pid: uuid.UUID,
+    qualification_pid: uuid.UUID,
+    *,
+    action: str,
+    change: str = "system",
 ) -> QualificationDetailOut:
     """Build the card and publish the draft through the one publish operation."""
+    if change not in ("system", "correction"):
+        raise HttpError(422, "change must be 'system' or 'correction'")
     project = await _project_for(request, pid, needed="editor")
     caller = caller_of(request)
     qualification = await Qualification.objects.filter(
@@ -417,22 +450,28 @@ async def _publish_qualification(
         questionnaire_version = await _resolve_questionnaire_version(
             project, qualification.questionnaire_id, None
         )
-    qualification, version = await publication.publish(
-        project,
-        qualification,
-        card=card,
-        created_by=caller.subject,
-        questionnaire_version=questionnaire_version,
-    )
+    try:
+        qualification, version = await publication.publish(
+            project,
+            qualification,
+            card=card,
+            created_by=caller.subject,
+            questionnaire_version=questionnaire_version,
+            correction=(change == "correction"),
+        )
+    except publication.CorrectionUnavailable as exc:
+        raise HttpError(400, str(exc))
     await card_components.link(project, qualification)
+    audit_action = "correct" if change == "correction" else action
     await sync_to_async(log_action)(
         request,
-        action=action,
+        action=audit_action,
         resource_type="qualification",
         resource_id=str(qualification.pid),
         metadata={
             "projectPid": str(pid),
             "systemVersion": version.number,
+            "revision": version.revision,
             "questionnaire_id": qualification.questionnaire_id,
         },
     )

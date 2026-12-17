@@ -18,10 +18,12 @@ What the rules do, in one line each:
   "Provider:") and the Annex IV sections.
 * `risks.risks_from_text` — one risk chain per row under a Risks heading, with
   its VAIR terms.
+* `components.components_from_text` — one component row per block under a
+  Components heading.
 * `picks.picks_from_text` — the VAIR lists (system type, the four tag sets).
-* `merge.merge` / `risks.merge_risks` — "empty" fills blanks only, "replace"
-  takes the document wherever it has something, and a document that says nothing
-  about a field **never** erases it.
+* `merge.merge` / `risks.merge_risks` / `components.merge_components` — "empty"
+  fills blanks only, "replace" takes the document wherever it has something,
+  and a document that says nothing about a field **never** erases it.
 
 This app's form stores far more than prose answers: the profile block, the tag
 sets and the risk rows live inside the answers payload under `__blocks`. The
@@ -35,7 +37,7 @@ from __future__ import annotations
 import json
 import os
 
-from aisc_qualification.prefill import documents, fields, picks, risks
+from aisc_qualification.prefill import components, documents, fields, picks, risks
 from aisc_qualification.prefill.documents import DocumentUnreadable
 from aisc_qualification.prefill.merge import UnknownMode, merge
 
@@ -130,10 +132,12 @@ def read_blocks(current: dict | None) -> dict:
     profile = raw.get("profile") if isinstance(raw.get("profile"), dict) else {}
     tags = raw.get("tags") if isinstance(raw.get("tags"), dict) else {}
     rows = raw.get("risks") if isinstance(raw.get("risks"), list) else []
+    component_rows = raw.get("components") if isinstance(raw.get("components"), list) else []
     return {
         "profile": {str(k): v for k, v in profile.items()},
         "tags": {str(k): v for k, v in tags.items()},
         "risks": [row for row in rows if isinstance(row, dict)],
+        "components": [row for row in component_rows if isinstance(row, dict)],
     }
 
 
@@ -241,6 +245,11 @@ def prefill(definition: dict, text: str, current: dict | None = None,
         mode,
     )
 
+    found_components = components.components_from_text(text)
+    component_rows, components_kept = components.merge_components(
+        blocks["components"], found_components, mode
+    )
+
     unplaced = {k: v for k, v in metadata.items() if k not in PROFILE_FIELDS}
     unplaced.update({k: v for k, v in found_picks.items() if k not in TAG_FIELDS})
 
@@ -262,6 +271,10 @@ def prefill(definition: dict, text: str, current: dict | None = None,
         "risks": None if risk_rows is None else our_risk_rows(risk_rows),
         "risksKept": risks_kept,
         "risksProposed": len(found_risks),
+        # rows to show, or None to leave the form's component rows as they are
+        "components": component_rows,
+        "componentsKept": components_kept,
+        "componentsProposed": len(found_components),
         "picks": found_picks,
         "picksProposed": len(found_picks),
         "unmatched": [q["field"] for q in questions if q["field"] not in answered],

@@ -43,7 +43,11 @@ async def _latest_version(project: Project) -> SystemVersion | None:
     system = await System.objects.filter(project=project).afirst()
     if system is None:
         return None
-    return await SystemVersion.objects.filter(system=system).order_by("-number").afirst()
+    return (
+        await SystemVersion.objects.filter(system=system)
+        .order_by("-number", "-revision")
+        .afirst()
+    )
 
 
 async def _version_or_404(project: Project, version_pid: uuid.UUID) -> SystemVersion:

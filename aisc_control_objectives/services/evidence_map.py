@@ -45,7 +45,12 @@ async def _versions(project: Project) -> list[SystemVersion]:
     system = await System.objects.filter(project=project).afirst()
     if system is None:
         return []
-    return [v async for v in SystemVersion.objects.filter(system=system).order_by("-number")]
+    return [
+        v
+        async for v in SystemVersion.objects.filter(system=system).order_by(
+            "-number", "-revision"
+        )
+    ]
 
 
 async def _pick_version(
@@ -285,8 +290,13 @@ async def build_map(
             .select_related("objective")
             .order_by("objective__objective_id", "kind", "key")
         ]
-        if not own_links and version.number > 1:
-            for prior in [v for v in versions if v.number < version.number]:
+        older = [
+            v
+            for v in versions
+            if (v.number, v.revision) < (version.number, version.revision)
+        ]
+        if not own_links and older:
+            for prior in older:
                 prior_links = [
                     l
                     async for l in EvidenceLink.objects.filter(
@@ -401,8 +411,19 @@ async def build_map(
     can_review = mode and caller_subject not in own_authors
 
     return {
-        "version": {"pid": version.pid, "number": version.number} if version else None,
-        "versions": [{"pid": v.pid, "number": v.number} for v in versions],
+        "version": (
+            {
+                "pid": version.pid,
+                "number": version.number,
+                "revision": version.revision,
+            }
+            if version
+            else None
+        ),
+        "versions": [
+            {"pid": v.pid, "number": v.number, "revision": v.revision}
+            for v in versions
+        ],
         "objectives": objectives_out,
         "tests": tests,
         "controls": controls,

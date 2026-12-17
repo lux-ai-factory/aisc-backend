@@ -254,6 +254,25 @@ class CardComponentLinkTest(TestCase):
         self.assertEqual(rows[0]["component_key"], "c1")
         self.assertEqual(rows[0]["role"], "third party")
 
+    async def test_a_long_prefilled_role_is_stored_on_the_link(self):
+        project = await _project("links-long-role")
+        long_role = "A role written at length by a document. " * 20
+        saved = await self._save(project, [
+            {"key": "c1", "name": "Hosted model", "type": "llm", "role": long_role},
+        ])
+        rows = (await qual_client.get(
+            f"/{project.pid}/qualification/{saved['pid']}/card-components"
+        )).json()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows[0]["role"]), 255)
+        # the full text stays in the saved answers
+        stored = await qual_client.get(
+            f"/{project.pid}/qualification/{saved['pid']}"
+        )
+        self.assertEqual(
+            stored.json()["answers"]["__blocks"]["components"][0]["role"], long_role
+        )
+
     async def test_a_component_the_card_drops_loses_its_link(self):
         project = await _project("links-dropped")
         await self._engine(project)

@@ -25,6 +25,12 @@ from aisc_backend.models.project import Project
 BLOCK_KEY = "__blocks"
 
 
+def _clip(value: str, limit: int) -> str:
+    """Fit a card-component field into the link row's column (the full text
+    stays in the draft answers/card; the link stores a short label)."""
+    return value[:limit]
+
+
 def _rows_from_blocks(answers: dict) -> list[dict]:
     blocks = (answers or {}).get(BLOCK_KEY)
     if not isinstance(blocks, dict):
@@ -107,7 +113,8 @@ async def link(project: Project, qualification: Qualification) -> list[CardCompo
     keep: set[str] = set()
     out: list[CardComponentLink] = []
     for row in wanted:
-        keep.add(row["key"])
+        key = _clip(row["key"], 255)
+        keep.add(key)
         component = (
             by_pid.get(row["engine_pid"])
             if row["engine_pid"]
@@ -117,12 +124,12 @@ async def link(project: Project, qualification: Qualification) -> list[CardCompo
         snapshot_digest = digest_of(snapshot) if snapshot else ""
         link_row, _ = await CardComponentLink.objects.aupdate_or_create(
             qualification=qualification,
-            component_key=row["key"],
+            component_key=key,
             defaults={
                 "project": project,
-                "name": row["name"],
-                "component_type": row["type"],
-                "role": row["role"],
+                "name": _clip(row["name"], 255),
+                "component_type": _clip(row["type"], 64),
+                "role": _clip(row["role"], 255),
                 "engine_component": component,
                 "snapshot": snapshot,
                 "snapshot_digest": snapshot_digest,

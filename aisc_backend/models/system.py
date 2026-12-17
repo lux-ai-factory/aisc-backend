@@ -50,8 +50,11 @@ class SystemVersion(Base):
     """One saved AI-card version of a project's system, numbered 1..n.
 
     Contract shape (matches the app's PlatformClient CardVersion):
-    pid, project_id, number, name, version, provider, description,
-    created_at, created_by. Only the latest version may change.
+    pid, project_id, number, revision, name, version, provider, description,
+    created_at, created_by. A correction of the latest version appends a new
+    row with the same `number` and the next `revision`, linked through
+    `amends`; the old revision stays readable and immutable (ADR 0021). Only
+    the latest revision of the latest number may change.
     """
 
     project = models.ForeignKey(
@@ -65,6 +68,14 @@ class SystemVersion(Base):
         related_name="versions",
     )
     number = models.PositiveIntegerField()
+    revision = models.PositiveIntegerField(default=1)
+    amends = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        related_name="amendments",
+        null=True,
+        blank=True,
+    )
     name = models.CharField(max_length=255)
     version = models.CharField(max_length=255, blank=True, default="")
     provider = models.CharField(max_length=255, blank=True, default="")
@@ -75,11 +86,18 @@ class SystemVersion(Base):
         app_label = "aisc_backend"
         constraints = [
             models.UniqueConstraint(
-                fields=("system", "number"),
-                name="system_version_system_number_uniq",
+                fields=("system", "number", "revision"),
+                name="system_version_system_number_revision_uniq",
             ),
         ]
-        ordering = ["number"]
+        ordering = ["number", "revision"]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PublishedSnapshotError(
+                "a card version is append-only and cannot be updated"
+            )
+        return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
         # Append-only: a cut version is a published snapshot. Deleting the newest

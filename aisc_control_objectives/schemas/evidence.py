@@ -14,6 +14,7 @@ from ninja import Schema
 class EvidenceVersionOut(Schema):
     pid: uuid.UUID
     number: int
+    revision: int = 1
 
 
 class EvidenceRiskOut(Schema):

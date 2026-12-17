@@ -34,7 +34,7 @@ class SystemRepository:
         return system
 
     async def next_number(self, system: System) -> int:
-        last = await self._versions(system).order_by("-number").afirst()
+        last = await self._versions(system).order_by("-number", "-revision").afirst()
         return (last.number + 1) if last is not None else 1
 
     async def create_version(
@@ -46,6 +46,7 @@ class SystemRepository:
             system=system,
             project_id=system.project_id,   # FK column (int), no relation fetch
             number=number,
+            revision=1,
             name=name,
             version=version,
             provider=provider,
@@ -55,11 +56,34 @@ class SystemRepository:
         return row
 
     async def latest(self, system: System) -> SystemVersion | None:
-        return await self._versions(system).order_by("-number").afirst()
+        """The latest version: highest number, then highest revision."""
+        return await self._versions(system).order_by("-number", "-revision").afirst()
 
     async def list_versions(self, system: System) -> list[SystemVersion]:
-        return [row async for row in self._versions(system).order_by("-number")]
+        """One row per number: the latest revision of each version."""
+        rows = [
+            row
+            async for row in self._versions(system).order_by("-number", "-revision")
+        ]
+        seen: set[int] = set()
+        out: list[SystemVersion] = []
+        for row in rows:
+            if row.number in seen:
+                continue
+            seen.add(row.number)
+            out.append(row)
+        return out
 
-    def iterate_versions(self, system: System):
-        """An async iterable of a system's versions, newest first."""
-        return self._versions(system).order_by("-number")
+    async def iterate_versions(self, system: System, *, include_revisions: bool = False):
+        """An async iterable of a system's versions, newest first.
+
+        By default one row per number: its latest revision. `include_revisions`
+        yields every revision row instead.
+        """
+        seen: set[int] = set()
+        rows = self._versions(system).order_by("-number", "-revision")
+        async for row in rows:
+            if not include_revisions and row.number in seen:
+                continue
+            seen.add(row.number)
+            yield row

@@ -221,7 +221,11 @@ async def resolve_compare_to(
     if not compare_to:
         return None
     other = await SystemVersion.objects.filter(system=system, pid=compare_to).afirst()
-    if other is None or version is None or other.number >= version.number:
+    if (
+        other is None
+        or version is None
+        or (other.number, other.revision) >= (version.number, version.revision)
+    ):
         raise InvalidComparison(str(compare_to))
     return other
 
@@ -294,6 +298,7 @@ def _version_ref(version: SystemVersion | None) -> dict | None:
     return {
         "pid": str(version.pid),
         "number": version.number,
+        "revision": version.revision,
         "name": version.name,
         "version": version.version,
         "provider": version.provider,

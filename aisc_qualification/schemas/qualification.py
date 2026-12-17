@@ -22,6 +22,7 @@ class SystemVersionOut(Schema):
     pid: uuid.UUID
     project_id: uuid.UUID
     number: int
+    revision: int = 1
     name: str
     version: str
     provider: str
@@ -161,6 +162,10 @@ class PrefillOut(Schema):
     risks: list[dict] | None = None
     risksKept: bool = False
     risksProposed: int = 0
+    #: the component rows to show, or null to leave the form's rows as they are
+    components: list[dict] | None = None
+    componentsKept: bool = False
+    componentsProposed: int = 0
     #: the VAIR picks the document named, by the reader's own names
     picks: dict = {}
     picksProposed: int = 0

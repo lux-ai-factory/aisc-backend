@@ -90,7 +90,10 @@ async def _version_window(project, version_pid):
     if system is None:
         return None, None, None
     versions = [
-        v async for v in SystemVersion.objects.filter(system=system).order_by("number")
+        v
+        async for v in SystemVersion.objects.filter(system=system).order_by(
+            "number", "revision"
+        )
     ]
     if not versions:
         return None, None, None
@@ -105,7 +108,11 @@ async def _version_window(project, version_pid):
     else:
         chosen = versions[-1]
     start = chosen.created_at
-    later = [v for v in versions if v.number > chosen.number]
+    later = [
+        v
+        for v in versions
+        if (v.number, v.revision) > (chosen.number, chosen.revision)
+    ]
     end = later[0].created_at if later else None
     return chosen, start, end
 

@@ -9,6 +9,8 @@ and nothing is stored.
 """
 import io
 import json
+import unittest
+from pathlib import Path
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -48,6 +50,43 @@ Risk: a borderline applicant is refused
 Affected: user
 Areas: Right
 """
+
+COMPONENT_DOCUMENT = DOCUMENT + """\
+
+Components
+
+Component 1
+Name: Scoring model
+Type: Decision Tree
+Provider: In-house
+Role: Estimates the probability of default.
+
+Component 2
+Name: Hosted LLM
+Kind: llm
+Provider: Third party
+Provider name: A hosted model vendor
+Role: Writes the explanation.
+"""
+
+
+def _workshop_document() -> str | None:
+    """The pilot workshop document when the sibling workspace checkout is present."""
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        candidate = (
+            parent
+            / "workspace"
+            / "workshop-demo"
+            / "1-qualification"
+            / "noa-technical-documentation.md"
+        )
+        if candidate.is_file():
+            return candidate.read_text()
+    return None
+
+
+WORKSHOP_DOCUMENT = _workshop_document()
 
 
 async def _project(name="prefill"):
@@ -129,6 +168,51 @@ class PrefillRulesTest(TestCase):
         self.assertEqual(read["unplaced"]["systemName"], "Credit scoring assistant")
         self.assertEqual(read["unplaced"]["company"], "ACME Financial Services")
 
+    def test_the_component_rows_arrive_in_this_form_s_shape(self):
+        read = qualification_prefill.prefill(DEFINITION, COMPONENT_DOCUMENT)
+        self.assertEqual(read["componentsProposed"], 2)
+        self.assertFalse(read["componentsKept"])
+        rows = read["components"]
+        self.assertEqual([row["name"] for row in rows], ["Scoring model", "Hosted LLM"])
+        self.assertEqual(rows[0]["type"], "DecisionTree")
+        self.assertEqual(rows[0]["provider"], "in_house")
+        self.assertEqual(rows[1]["type"], "llm")
+        self.assertEqual(rows[1]["provider"], "third_party")
+        self.assertEqual(rows[1]["providerName"], "A hosted model vendor")
+
+    def test_components_merge_and_a_document_without_components_keeps_rows(self):
+        current = {"__blocks": {"components": [{"name": "typed by me"}]}}
+        read = qualification_prefill.prefill(DEFINITION, COMPONENT_DOCUMENT, current, "empty")
+        self.assertIsNone(read["components"])
+        self.assertTrue(read["componentsKept"])
+        replaced = qualification_prefill.prefill(
+            DEFINITION, COMPONENT_DOCUMENT, current, "replace"
+        )
+        self.assertEqual(len(replaced["components"]), 2)
+        self.assertFalse(replaced["componentsKept"])
+        # a document with no Components section never empties the rows
+        silent = qualification_prefill.prefill(DEFINITION, DOCUMENT, current, "replace")
+        self.assertIsNone(silent["components"])
+        self.assertTrue(silent["componentsKept"])
+        self.assertEqual(silent["componentsProposed"], 0)
+
+    @unittest.skipUnless(WORKSHOP_DOCUMENT, "pilot workshop document not checked out")
+    def test_the_workshop_document_fills_all_five_components(self):
+        read = qualification_prefill.prefill(DEFINITION, WORKSHOP_DOCUMENT)
+        self.assertEqual(read["componentsProposed"], 5)
+        self.assertEqual(
+            [row["name"] for row in read["components"]],
+            [
+                "OpenAI model",
+                "Mistral model",
+                "Gemma model",
+                "Organisation list",
+                "System prompt and guardrails",
+            ],
+        )
+        self.assertEqual(read["components"][0]["providerName"], "OpenAI (gpt-4o-mini)")
+        self.assertEqual(read["components"][4]["provider"], "in_house")
+
     def test_empty_mode_keeps_what_the_person_typed(self):
         current = {"q:data:data-source": "I already answered this.", "__blocks": {
             "profile": {"description": "mine"},
@@ -195,6 +279,29 @@ class PrefillRouterTest(TestCase):
         self.assertEqual(body["tags"], {"targetSystem": ["NarrowAI"]})
         self.assertEqual(body["risksProposed"], 1)
         self.assertEqual(body["picks"], {"systemType": "NarrowAI"})
+        self.assertEqual(body["componentsProposed"], 0)
+        self.assertIsNone(body["components"])
+        self.assertFalse(body["componentsKept"])
+
+    @unittest.skipUnless(WORKSHOP_DOCUMENT, "pilot workshop document not checked out")
+    async def test_the_workshop_document_prefill_includes_components(self):
+        project = await _project("prefill-components")
+        await _questionnaire(project)
+        resp = await qual_client.post(
+            f"/{project.pid}/qualification/prefill",
+            FILES={"file": _upload(
+                "noa-technical-documentation.md",
+                WORKSHOP_DOCUMENT.encode(),
+                "text/markdown",
+            )},
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        self.assertEqual(body["componentsProposed"], 5)
+        self.assertEqual(len(body["components"]), 5)
+        self.assertEqual(body["components"][0]["name"], "OpenAI model")
+        self.assertEqual(body["components"][0]["provider"], "third_party")
+        self.assertFalse(body["componentsKept"])
 
     async def test_the_form_s_own_answers_are_kept_by_the_merge(self):
         project = await _project("prefill-merge")

@@ -27,6 +27,10 @@ class AlreadyPublished(RuntimeError):
     """The qualification is already a published snapshot."""
 
 
+class CorrectionUnavailable(RuntimeError):
+    """There is no latest published version to correct, or the source is not it."""
+
+
 def _publish_sync(
     qualification_pk,
     system_pk,
@@ -40,23 +44,51 @@ def _publish_sync(
     description,
     questionnaire_version,
     successor,
+    correction,
 ):
-    """Cut the next version and freeze a snapshot, in one transaction.
+    """Cut the next version (or the next revision) and freeze a snapshot.
 
     The `System` row is locked so two publishes cannot read the same "latest"
     and cut the same number: one explicit action, exactly one version. With
     `successor` the edited answers/card become a NEW published row and the source
     is left untouched; otherwise the source draft itself is frozen.
+
+    A correction (`correction=True`) is an append-only revision of the latest
+    version: same number, `revision = latest.revision + 1`, linked to the prior
+    row through `amends`. Only the latest revision of the latest number may be
+    corrected; the prior revision stays readable.
     """
     with transaction.atomic():
         system = System.objects.select_for_update().get(pk=system_pk)
         source = Qualification.objects.select_for_update().get(pk=qualification_pk)
-        last = SystemVersion.objects.filter(system=system).order_by("-number").first()
-        number = (last.number + 1) if last is not None else 1
+        last = (
+            SystemVersion.objects.filter(system=system)
+            .order_by("-number", "-revision")
+            .first()
+        )
+        if correction:
+            if last is None:
+                raise CorrectionUnavailable("there is no published version to correct")
+            if (
+                source.system_version_id is not None
+                and source.system_version_id != last.pk
+            ):
+                raise CorrectionUnavailable(
+                    "only the latest revision of the latest version may be corrected"
+                )
+            number = last.number
+            revision = last.revision + 1
+            amends = last
+        else:
+            number = (last.number + 1) if last is not None else 1
+            revision = 1
+            amends = None
         row = SystemVersion.objects.create(
             system=system,
             project_id=system.project_id,
             number=number,
+            revision=revision,
+            amends=amends,
             name=name,
             version=version,
             provider=provider,
@@ -112,6 +144,7 @@ async def publish(
     answers: dict | None = None,
     questionnaire_version: int | None = None,
     successor: bool = False,
+    correction: bool = False,
     name: str | None = None,
     version: str = "",
     provider: str = "aisc-qualification",
@@ -123,8 +156,10 @@ async def publish(
     (`SystemRepository.get_or_create` links it to the core `AISystem`), then cuts
     the version and freezes the snapshot atomically. Publishes the draft in place
     by default; with `successor` it freezes edited answers as a NEW snapshot and
-    leaves `qualification` untouched. Raises `AlreadyPublished` when publishing a
-    row that is already a published snapshot.
+    leaves `qualification` untouched. With `correction` it appends a revision of
+    the latest version under the same number instead of cutting a new number.
+    Raises `AlreadyPublished` when publishing a row that is already a published
+    snapshot, and `CorrectionUnavailable` when there is nothing to correct.
     """
     system = await SystemRepository().get_or_create(project)
     published_pk, version_pk = await sync_to_async(_publish_sync)(
@@ -139,6 +174,7 @@ async def publish(
         description=description,
         questionnaire_version=questionnaire_version,
         successor=successor,
+        correction=correction,
     )
     published = await Qualification.objects.aget(pk=published_pk)
     row = await SystemVersion.objects.aget(pk=version_pk)
