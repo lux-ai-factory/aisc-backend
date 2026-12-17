@@ -1,7 +1,6 @@
-"""Outbound headless service contracts, exercised through httpx transport.
-
-Only the qualification service remains an outbound service (ADR 0006); the report renderer
-runs in-process (ADR 0008) and has no transport to exercise here.
+"""The remaining outbound qualification-service contract: the builtin default
+questionnaire. Card building and vocabularies run in-process in the backend
+(ADR 0022), so they make no HTTP requests.
 """
 
 from unittest import IsolatedAsyncioTestCase, mock
@@ -22,13 +21,13 @@ class ServiceClientTest(IsolatedAsyncioTestCase):
             ),
         )
 
-    async def test_qualification_contract(self):
+    async def test_default_questionnaire_contract(self):
         requests = []
 
         def handler(request):
             requests.append(request)
             self.assertEqual(request.headers["X-AISC-Service-Token"], "secret")
-            return httpx.Response(200, json={"view": {"system": {}}, "digest": "real"})
+            return httpx.Response(200, json={"name": "Annex IV default", "questions": []})
 
         with (
             mock.patch.object(
@@ -38,34 +37,12 @@ class ServiceClientTest(IsolatedAsyncioTestCase):
             self.client(qualification, handler),
         ):
             self.assertEqual(
-                (
-                    await qualification.build_card(
-                        "p1", "q1", {"name": "Q"}, {"a": 1}, {"name": "S"}
-                    )
-                )["digest"],
-                "real",
+                (await qualification.get_default_questionnaire())["name"],
+                "Annex IV default",
             )
-            await qualification.get_default_questionnaire()
-            await qualification.get_vocabularies()
         self.assertEqual(
             [(r.method, r.url.path) for r in requests],
-            [
-                ("POST", "/api/build"),
-                ("GET", "/api/default-questionnaire"),
-                ("GET", "/api/vocabularies"),
-            ],
-        )
-        import json
-
-        self.assertEqual(
-            json.loads(requests[0].content),
-            {
-                "project_pid": "p1",
-                "questionnaire_id": "q1",
-                "questionnaire": {"name": "Q"},
-                "answers": {"a": 1},
-                "system": {"name": "S"},
-            },
+            [("GET", "/api/default-questionnaire")],
         )
 
     async def test_configured_failures_are_not_successful_fallbacks(self):
@@ -75,7 +52,7 @@ class ServiceClientTest(IsolatedAsyncioTestCase):
                 self.client(qualification, lambda r: httpx.Response(status)),
             ):
                 with self.assertRaises(qualification.QualificationServiceError):
-                    await qualification.build_card("p", "q", {}, {})
+                    await qualification.get_default_questionnaire()
 
         def offline(request):
             raise httpx.ConnectError("offline")
@@ -85,7 +62,7 @@ class ServiceClientTest(IsolatedAsyncioTestCase):
             self.client(qualification, offline),
         ):
             with self.assertRaises(qualification.QualificationServiceError):
-                await qualification.build_card("p", "q", {}, {})
+                await qualification.get_default_questionnaire()
 
     async def test_invalid_json(self):
         with (

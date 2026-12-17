@@ -433,13 +433,18 @@ async def _publish_qualification(
     # headless service. An empty or default id resolves there; anything else
     # reads the backend row (unknown ids keep the established empty shape).
     questionnaire = {}
+    questionnaire_name = ""
     qid = qualification.questionnaire_id or ""
     if not qid or qid == qualification_service.DEFAULT_QUESTIONNAIRE_ID:
         questionnaire = await qualification_service.get_default_questionnaire()
+        questionnaire_name = str(
+            questionnaire.get("name") or questionnaire.get("questionnaireName") or ""
+        )
     else:
         q = await _find_questionnaire(project, qid)
         if q is not None:
             questionnaire = q.definition or {}
+            questionnaire_name = q.name
 
     card = await qualification_service.build_card(
         str(pid),
@@ -447,6 +452,7 @@ async def _publish_qualification(
         questionnaire,
         qualification.answers or {},
         system={"name": project.name, "version": "", "company": ""},
+        questionnaire_name=questionnaire_name,
     )
     questionnaire_version = qualification.questionnaire_version
     if questionnaire_version is None:
@@ -670,13 +676,18 @@ async def _store_corrected_version(
 ) -> QualificationDetailOut:
     """Rebuild the card with corrected answers and store it as ONE new version."""
     questionnaire = {}
+    questionnaire_name = ""
     qid = qualification.questionnaire_id or ""
     if not qid or qid == qualification_service.DEFAULT_QUESTIONNAIRE_ID:
         questionnaire = await qualification_service.get_default_questionnaire()
+        questionnaire_name = str(
+            questionnaire.get("name") or questionnaire.get("questionnaireName") or ""
+        )
     else:
         q = await _find_questionnaire(project, qid)
         if q is not None:
             questionnaire = q.definition or {}
+            questionnaire_name = q.name
 
     try:
         card = await qualification_service.build_card(
@@ -685,6 +696,7 @@ async def _store_corrected_version(
             questionnaire,
             answers,
             system={"name": project.name, "version": "", "company": ""},
+            questionnaire_name=questionnaire_name,
         )
     except qualification_service.QualificationServiceError as exc:
         raise HttpError(502, str(exc))
