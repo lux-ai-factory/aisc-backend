@@ -67,6 +67,9 @@ class AIComponentInSchema(Schema):
     #: Or reference an existing project secret by key instead of storing one.
     secret_key: str | None = None
     secret_headers: dict[str, str] | None = None
+    #: Creation scope: ``assessed`` (default, attached to the project's AISystem),
+    #: ``configurator`` or ``test_tool`` (project-level LLM endpoint, system NULL).
+    scope: str | None = None
 
 
 class AISystemDetailOutSchema(ModelSchema):

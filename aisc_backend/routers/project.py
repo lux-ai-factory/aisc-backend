@@ -547,13 +547,23 @@ async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
         )
 
 
+_COMPONENT_SCOPES = ("assessed", "configurator", "test_tool")
+
+
 @router.post("/{pid}/components", response=AIComponentOutSchema)
 async def create_project_component(request, pid: uuid.UUID, data: AIComponentInSchema):
     if not data.name or not data.name.strip():
         raise HttpError(400, "Component name is required")
+    scope = (data.scope or "").strip() or "assessed"
+    if scope not in _COMPONENT_SCOPES:
+        raise HttpError(400, "scope must be 'assessed', 'configurator' or 'test_tool'")
     project = await project_repository.get(pid)
     await role_or_404(request, project)
-    system = await ai_system_repository.get_or_create_for_project(project)
+    system = (
+        await ai_system_repository.get_or_create_for_project(project)
+        if scope == "assessed"
+        else None
+    )
 
     source_dataset = None
     json_value = data.json_value or {}
@@ -593,13 +603,28 @@ async def create_project_component(request, pid: uuid.UUID, data: AIComponentInS
     _apply_endpoint_payload(component, data)
     if data.format is not None:
         component.format = data.format
+    if scope in ("configurator", "test_tool"):
+        if (
+            component.component_type != AIComponentType.ENDPOINT
+            or component.adapter != "openai"
+            or component.protocol != "openai-chat"
+        ):
+            raise HttpError(
+                400,
+                "configurator and test_tool scopes only accept OpenAI-compatible LLM "
+                "endpoints (adapter 'openai', protocol 'openai-chat')",
+            )
+        if not (component.url or "").strip():
+            raise HttpError(400, "an LLM endpoint needs a URL")
+        component.preset = component.preset or "llm"
     saved = await ai_component_repository.save(component)
     await _store_component_secret(saved, data)
     await sync_to_async(log_action)(
         request, action="create", resource_type="component",
         resource_id=str(getattr(saved, "pid", "")),
         metadata={"projectPid": str(pid), "name": getattr(saved, "name", None),
-                  "component_type": getattr(saved, "component_type", None)})
+                  "component_type": getattr(saved, "component_type", None),
+                  "scope": scope})
     return await component_service.component_row(saved)
 
 

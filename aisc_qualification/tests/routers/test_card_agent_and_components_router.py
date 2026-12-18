@@ -239,6 +239,95 @@ class CardComponentLinkTest(TestCase):
         self.assertEqual(rows[0]["engine_component_pid"], "")
         self.assertTrue(rows[0]["missing"])
 
+    async def test_link_card_component_to_assessed_engine_component(self):
+        project = await _project("links-bind")
+        engine = await self._engine(project, name="Engine model", data="v1.pkl", file_size=100)
+        saved = await self._save(project, [
+            {"key": "c1", "name": "Card model", "type": "model", "role": "in-house"},
+        ])
+        rows = (await qual_client.get(
+            f"/{project.pid}/qualification/{saved['pid']}/card-components"
+        )).json()
+        self.assertEqual(rows[0]["engine_component_pid"], "")
+        self.assertTrue(rows[0]["missing"])
+
+        resp = await qual_client.post(
+            f"/{project.pid}/qualification/{saved['pid']}/card-components/c1/link",
+            json={"engine_component_pid": str(engine.pid)},
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        self.assertEqual(body["engine_component_pid"], str(engine.pid))
+        self.assertFalse(body["missing"])
+        self.assertFalse(body["changed"])
+        self.assertEqual(body["snapshot"]["data"], "v1.pkl")
+
+        # Editing the engine flags changed; re-linking refreshes snapshot/digest.
+        engine.file_size = 321
+        await engine.asave()
+        rows = (await qual_client.get(
+            f"/{project.pid}/qualification/{saved['pid']}/card-components"
+        )).json()
+        self.assertTrue(rows[0]["changed"])
+        refreshed = await qual_client.post(
+            f"/{project.pid}/qualification/{saved['pid']}/card-components/c1/link",
+            json={"engine_component_pid": str(engine.pid)},
+        )
+        self.assertEqual(refreshed.status_code, 200, refreshed.text)
+        self.assertFalse(refreshed.json()["changed"])
+        self.assertEqual(refreshed.json()["snapshot"]["file_size"], 321)
+
+    async def test_link_rejects_foreign_project_level_and_unknown_targets(self):
+        project = await _project("links-bind-reject")
+        other = await _project("links-bind-other")
+        engine = await self._engine(project, name="Mine")
+        foreign = await self._engine(other, name="Theirs")
+        project_level = await AIComponent.objects.acreate(
+            system=None, project=project, name="Project endpoint",
+            component_type="endpoint", protocol="openai-chat", adapter="openai",
+            url="https://x.example",
+        )
+        saved = await self._save(project, [{"key": "c1", "name": "Card model"}])
+
+        url = f"/{project.pid}/qualification/{saved['pid']}/card-components/c1/link"
+        for comp in (foreign, project_level):
+            resp = await qual_client.post(url, json={"engine_component_pid": str(comp.pid)})
+            self.assertEqual(resp.status_code, 422, resp.text)
+        resp = await qual_client.post(url, json={"engine_component_pid": "00000000-0000-0000-0000-000000000000"})
+        self.assertEqual(resp.status_code, 404)
+        resp = await qual_client.post(url, json={"engine_component_pid": "not-a-uuid"})
+        self.assertEqual(resp.status_code, 404)
+        resp = await qual_client.post(
+            f"/{project.pid}/qualification/{saved['pid']}/card-components/nope/link",
+            json={"engine_component_pid": str(engine.pid)},
+        )
+        self.assertEqual(resp.status_code, 404)
+        resp = await qual_client.post(
+            f"/{project.pid}/qualification/00000000-0000-0000-0000-000000000000/card-components/c1/link",
+            json={"engine_component_pid": str(engine.pid)},
+        )
+        self.assertEqual(resp.status_code, 404)
+
+    async def test_link_requires_editor_role(self):
+        # A viewer of the project may read card components but cannot link.
+        project = await Project.objects.acreate(name="links-viewer", description="", status="Ready")
+        await ProjectMember.objects.acreate(
+            project=project, subject="development", role=MembershipRole.Viewer,
+        )
+        engine = await self._engine(project, name="Engine model")
+        # Seed a qualification + link directly (viewer cannot create via POST).
+        from aisc_qualification.models import CardComponentLink
+        qualification = await _qualification(project)
+        await CardComponentLink.objects.acreate(
+            project=project, qualification=qualification, component_key="c1",
+            name="Card model", component_type="model",
+        )
+        resp = await qual_client.post(
+            f"/{project.pid}/qualification/{qualification.pid}/card-components/c1/link",
+            json={"engine_component_pid": str(engine.pid)},
+        )
+        self.assertEqual(resp.status_code, 403, resp.text)
+
     async def test_the_card_component_key_survives_a_resave(self):
         project = await _project("links-key")
         await self._engine(project)

@@ -29,6 +29,7 @@ from aisc_backend.auth.access import caller_of, role_or_404
 from aisc_backend.auth.keycloak import KeycloakAuth
 from aisc_backend.flags import require_flag
 from aisc_backend.models.system import SystemVersion
+from aisc_backend.models.ai_system import AIComponent
 from aisc_qualification.models import Qualification, Questionnaire
 from aisc_backend.models.project import Project
 from aisc_backend.repositories.project_repository import ProjectRepository
@@ -36,6 +37,7 @@ from aisc_backend.repositories.system_repository import SystemRepository
 from aisc_qualification.routers.questionnaire import _latest_number
 from aisc_qualification.schemas.qualification import (
     CardAgentMessageIn,
+    CardComponentLinkIn,
     CardComponentLinkOut,
     CardAgentTurnOut,
     PrefillOut,
@@ -349,6 +351,58 @@ async def qualification_card_components(
         raise HttpError(404, "no such qualification")
     rows = await card_components.read(project, qualification)
     return [CardComponentLinkOut(**row) for row in rows]
+
+
+@router.post(
+    "/{pid}/qualification/{qualification_pid}/card-components/{component_key}/link",
+    response=CardComponentLinkOut,
+)
+async def link_qualification_card_component(
+    request,
+    pid: uuid.UUID,
+    qualification_pid: uuid.UUID,
+    component_key: str,
+    data: CardComponentLinkIn,
+):
+    """Link one card component row to an assessed (system-attached) component.
+
+    Refreshes the link snapshot/digest so a later engine edit is flagged as changed.
+    """
+    project = await _project_for(request, pid, needed="editor")
+    qualification = await Qualification.objects.filter(
+        project=project, pid=qualification_pid
+    ).afirst()
+    if qualification is None:
+        raise HttpError(404, "no such qualification")
+    try:
+        component_pid = uuid.UUID(str(data.engine_component_pid))
+    except (ValueError, TypeError):
+        raise HttpError(404, "no such component")
+    component = await (
+        AIComponent.objects.select_related("project", "system")
+        .filter(pid=component_pid)
+        .afirst()
+    )
+    if component is None:
+        raise HttpError(404, "no such component")
+    try:
+        row = await card_components.bind(project, qualification, component_key, component)
+    except LookupError:
+        raise HttpError(404, "no such card component")
+    except ValueError as exc:
+        raise HttpError(422, str(exc))
+    await sync_to_async(log_action)(
+        request,
+        action="link",
+        resource_type="qualification",
+        resource_id=str(qualification.pid),
+        metadata={
+            "projectPid": str(pid),
+            "component_key": component_key,
+            "componentPid": str(component.pid),
+        },
+    )
+    return CardComponentLinkOut(**row)
 
 
 # NOTE: declared before the `/{pid}/qualification/{qualification_pid}` routes on

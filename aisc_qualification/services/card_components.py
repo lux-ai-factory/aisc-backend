@@ -72,7 +72,7 @@ def card_components(answers: dict | None, card: dict | None) -> list[dict]:
 
 def snapshot_of(component: AIComponent) -> dict:
     """A component as it is now — the few identifying fields a change would show in."""
-    return {
+    snapshot = {
         "pid": str(component.pid),
         "name": component.name,
         "component_type": component.component_type,
@@ -80,6 +80,18 @@ def snapshot_of(component: AIComponent) -> dict:
         "file_size": component.file_size,
         "json_value": component.json_value or {},
     }
+    if component.component_type == "endpoint":
+        snapshot.update({
+            "url": component.url or "",
+            "protocol": component.protocol or "",
+            "adapter": component.adapter or "",
+            "adapter_version": component.adapter_version or "",
+            "adapter_config": component.adapter_config or {},
+            "preset": component.preset or "",
+            "source": component.source or "",
+            "source_config": component.source_config or {},
+        })
+    return snapshot
 
 
 def digest_of(snapshot: dict) -> str:
@@ -143,6 +155,39 @@ async def link(project: Project, qualification: Qualification) -> list[CardCompo
     return out
 
 
+async def bind(
+    project: Project,
+    qualification: Qualification,
+    component_key: str,
+    component: AIComponent,
+) -> dict:
+    """Link one card component row to an assessed (system-attached) engine component.
+
+    Raises LookupError when the card row does not exist and ValueError when the
+    component is foreign/project-level, so the router can answer 404/422.
+    """
+    link_row = await CardComponentLink.objects.filter(
+        qualification=qualification, component_key=component_key
+    ).afirst()
+    if link_row is None:
+        raise LookupError("no such card component")
+    if component.project_id != project.pk:
+        raise ValueError("component does not belong to this project")
+    if (
+        component.system_id is None
+        or component.system is None
+        or component.system.project_id != project.pk
+    ):
+        raise ValueError("only system-attached (assessed) components can be linked")
+    snapshot = snapshot_of(component)
+    link_row.engine_component = component
+    link_row.snapshot = snapshot
+    link_row.snapshot_digest = digest_of(snapshot)
+    await link_row.asave(update_fields=["engine_component", "snapshot", "snapshot_digest"])
+    rows = await read(project, qualification)
+    return next(row for row in rows if row["component_key"] == component_key)
+
+
 async def read(project: Project, qualification: Qualification) -> list[dict]:
     """The links with what changed since: `changed`, or `missing` from the engine."""
     links = [
@@ -159,7 +204,11 @@ async def read(project: Project, qualification: Qualification) -> list[dict]:
         engine_component = link_row.engine_component
         engine_pid = str(engine_component.pid) if engine_component is not None else ""
         now = current.get(engine_pid) if engine_pid else None
-        in_engine = engine_component is not None and engine_component.system.project_id == project.pk
+        in_engine = (
+            engine_component is not None
+            and engine_component.system is not None
+            and engine_component.system.project_id == project.pk
+        )
         out.append({
             "component_key": link_row.component_key,
             "name": link_row.name,

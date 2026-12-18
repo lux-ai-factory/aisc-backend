@@ -375,6 +375,102 @@ class ProjectComponentRouterTestCase(TestCase):
         self.assertEqual(body["component_type"], "endpoint")
         self.assertEqual(body["secret_key"], "k")
 
+    async def test_create_component_scopes(self):
+        from aisc_backend.models.ai_system import AISystem
+        project = await owned_project()
+
+        # assessed (default) attaches to the project's AISystem
+        payload = {
+            "name": "assessed llm",
+            "component_type": "endpoint",
+            "protocol": "openai-chat",
+            "adapter": "openai",
+            "url": "https://assessed.example/v1",
+        }
+        resp = await client.post(f"/{project.pid}/components", json=payload)
+        self.assertEqual(200, resp.status_code, resp.text)
+        assessed = await AIComponent.objects.select_related("system").aget(pid=resp.json()["pid"])
+        self.assertIsNotNone(assessed.system_id)
+        self.assertEqual(assessed.system.project_id, project.pk)
+
+        # configurator/test_tool create project-level LLM endpoints (system NULL)
+        for scope, name in (("configurator", "cfg llm"), ("test_tool", "tool llm")):
+            resp = await client.post(
+                f"/{project.pid}/components",
+                json={
+                    "name": name,
+                    "scope": scope,
+                    "preset": "llm",
+                    "fields": {
+                        "url": "https://llm.example/v1",
+                        "model": "gpt-test",
+                    },
+                    "secret": "sk-secret",
+                },
+            )
+            self.assertEqual(200, resp.status_code, resp.text)
+            body = resp.json()
+            self.assertEqual(body["component_type"], "endpoint")
+            self.assertEqual(body["adapter"], "openai")
+            self.assertEqual(body["protocol"], "openai-chat")
+            self.assertEqual(body["preset"], "llm")
+            self.assertEqual(body["url"], "https://llm.example/v1")
+            self.assertEqual(body["adapter_config"]["model"], "gpt-test")
+            self.assertTrue(body["has_secret"])
+            row = await AIComponent.objects.aget(pid=body["pid"])
+            self.assertIsNone(row.system_id)
+            self.assertEqual(row.project_id, project.pk)
+            self.assertIsNotNone(row.secret_key)
+
+        endpoints = (await client.get(f"/{project.pid}/endpoints")).json()
+        self.assertEqual({e["name"] for e in endpoints}, {"cfg llm", "tool llm"})
+        system_components = (await client.get(f"/{project.pid}/aisystem")).json()["components"]
+        self.assertEqual([c["name"] for c in system_components], ["assessed llm"])
+
+        # explicit openai payload (no preset) is accepted too
+        resp = await client.post(
+            f"/{project.pid}/components",
+            json={
+                "name": "explicit cfg",
+                "scope": "configurator",
+                "component_type": "endpoint",
+                "adapter": "openai",
+                "protocol": "openai-chat",
+                "url": "https://explicit.example/v1",
+                "adapter_config": {"model": "m1"},
+            },
+        )
+        self.assertEqual(200, resp.status_code, resp.text)
+        self.assertEqual(resp.json()["preset"], "llm")
+
+        # non-LLM / wrong adapter / invalid scope are refused and create no row
+        before = await AIComponent.objects.filter(project=project).acount()
+        bad_payloads = [
+            {"name": "ds", "scope": "configurator", "component_type": "dataset"},
+            {
+                "name": "wrong adapter",
+                "scope": "configurator",
+                "component_type": "endpoint",
+                "adapter": "rest",
+                "protocol": "rest",
+                "url": "https://x.example",
+            },
+            {
+                "name": "wrong protocol",
+                "scope": "test_tool",
+                "component_type": "endpoint",
+                "adapter": "openai",
+                "protocol": "agent",
+                "url": "https://x.example",
+            },
+            {"name": "bad scope", "scope": "something", "component_type": "endpoint",
+             "adapter": "openai", "protocol": "openai-chat", "url": "https://x.example"},
+        ]
+        for payload in bad_payloads:
+            resp = await client.post(f"/{project.pid}/components", json=payload)
+            self.assertEqual(resp.status_code, 400, payload)
+        self.assertEqual(await AIComponent.objects.filter(project=project).acount(), before)
+
     async def test_a_created_component_is_listed_in_the_aisystem(self):
         # Regression: the response schema aliased `components` to `get_components`
         # while the router returns a dict, so the list came back empty.

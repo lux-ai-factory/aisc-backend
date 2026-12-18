@@ -205,6 +205,12 @@ class CardAgentTurnOut(Schema):
     card: dict = {}
 
 
+class CardComponentLinkIn(Schema):
+    """Link a card component row to one assessed (system-attached) engine component."""
+
+    engine_component_pid: str
+
+
 class CardComponentLinkOut(Schema):
     """One card component, the engine component it stands for, and what changed."""
 
