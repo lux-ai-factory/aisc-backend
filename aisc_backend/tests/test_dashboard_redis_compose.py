@@ -8,6 +8,10 @@ line, where `ps` would show it), on a network no service running plugin code
 joins, publishing no port — and the stack must refuse to resolve without that
 password.
 
+ADR 0023 makes it part of the default stack (no opt-in `analytics` profile),
+alongside the local development `dashboard` Superset service. The security
+invariants are unchanged.
+
 Two readings of one file, because either alone can be fooled: the compose file's
 own text, and (when the `docker compose` CLI is present) the model it resolves,
 which is what a deployment actually starts. The CLI does not need a daemon for
@@ -40,8 +44,10 @@ def _compose_config(*extra: str, password: str | None = PASSWORD):
     env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": str(Path.home())}
     if password is not None:
         env["DASHBOARD_REDIS_PASSWORD"] = password
+    # `--env-file /dev/null` stops a local `.env` from supplying the password
+    # and masking the fail-closed check.
     return subprocess.run(
-        ["docker", "compose", "-f", str(COMPOSE), *extra, "config"],
+        ["docker", "compose", "-f", str(COMPOSE), "--env-file", "/dev/null", *extra, "config"],
         capture_output=True, text=True, timeout=120, env=env, cwd=str(ROOT),
     )
 
@@ -54,9 +60,11 @@ class ComposeFileTextTest(SimpleTestCase):
         self.model = yaml.safe_load(self.text)
         self.service = self.model["services"][SERVICE]
 
-    def test_the_dashboard_redis_is_opt_in_and_never_started_by_default(self):
-        self.assertEqual(self.service.get("profiles"), ["analytics"])
+    def test_the_dashboard_redis_is_part_of_the_default_stack(self):
+        # ADR 0023: no opt-in profile; the default stack includes its own cache.
+        self.assertNotIn("profiles", self.service)
         self.assertNotIn(SERVICE, self.model.get("networks") or {})
+        self.assertIn("dashboard", self.service["networks"])
 
     def test_it_asks_for_a_password_from_its_environment(self):
         env = self.service["environment"]
@@ -96,14 +104,8 @@ class ResolvedComposeTest(SimpleTestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("DASHBOARD_REDIS_PASSWORD", result.stderr)
 
-    def test_the_default_profile_does_not_include_it(self):
+    def test_the_default_stack_includes_it_isolated_and_unpublished(self):
         result = _compose_config(password=PASSWORD)
-        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
-        services = yaml.safe_load(result.stdout)["services"]
-        self.assertNotIn(SERVICE, services)
-
-    def test_the_analytics_profile_resolves_it_isolated_and_unpublished(self):
-        result = _compose_config("--profile", "analytics", password=PASSWORD)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
         services = yaml.safe_load(result.stdout)["services"]
         service = services[SERVICE]
@@ -124,7 +126,7 @@ class ResolvedComposeTest(SimpleTestCase):
 
     def test_two_caches_two_volumes_two_networks(self):
         """The eval cache and the dashboard's cache are separate containers."""
-        result = _compose_config("--profile", "analytics", password=PASSWORD)
+        result = _compose_config(password=PASSWORD)
         services = yaml.safe_load(result.stdout)["services"]
         shared, dashboard = services["redis"], services[SERVICE]
 
@@ -140,3 +142,42 @@ class ResolvedComposeTest(SimpleTestCase):
         # and the shared cache does not carry the dashboard's password
         self.assertNotIn("DASHBOARD_REDIS_PASSWORD",
                          (shared.get("environment") or {}))
+
+
+class DevelopmentStackTest(SimpleTestCase):
+    """The local development stack runs the dashboard + its own cache by default."""
+
+    def setUp(self):
+        self.infra = yaml.safe_load(
+            (ROOT / "docker-compose-infra.development.yml").read_text()
+        )
+        self.apps = yaml.safe_load((ROOT / "docker-compose.development.yml").read_text())
+
+    def test_dashboard_redis_is_default_and_isolated_in_dev(self):
+        redis = self.infra["services"][SERVICE]
+        self.assertNotIn("profiles", redis)
+        self.assertEqual(set(redis["networks"]), {"dashboard"})
+        self.assertNotIn("ports", redis)
+        self.assertIn("requirepass", " ".join(redis["command"]))
+        self.assertIn("dashboard_redis_data", redis["volumes"][0])
+        for name, service in {**self.infra["services"], **self.apps["services"]}.items():
+            if name in (SERVICE, "dashboard"):
+                continue
+            self.assertFalse(
+                set(service.get("networks") or []) & {"dashboard"},
+                f"{name} shares the dashboard's cache network",
+            )
+
+    def test_dashboard_service_joins_isolated_cache_and_initialises_in_process(self):
+        dashboard = self.apps["services"]["dashboard"]
+        self.assertEqual(set(dashboard["networks"]), {"backend", "dashboard"})
+        command = " ".join(dashboard["command"])
+        self.assertIn("superset db upgrade", command)
+        self.assertIn("superset init", command)
+        self.assertIn("exec /usr/bin/run-server.sh", command)
+        self.assertIn("dashboard-config/superset_config.py", " ".join(dashboard["volumes"]))
+        self.assertIn("8188:8088", dashboard["ports"])
+        # the parent wrapper requires a non-empty cache password
+        wrapper = (ROOT / "dashboard-config" / "superset_config.py").read_text()
+        self.assertIn("DASHBOARD_REDIS_PASSWORD", wrapper)
+        self.assertIn("CACHE_CONFIG", wrapper)
