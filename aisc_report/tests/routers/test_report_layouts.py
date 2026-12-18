@@ -497,6 +497,169 @@ class ReportGenerationTest(TestCase):
         self.assertEqual(style["subtitle"], "Project subtitle")
         self.assertTrue(bytes(report.document).startswith(b"%PDF-"))
 
+    async def test_generate_explicit_look_overrides_layout_look_and_project_settings(self):
+        project = await _project()
+        await report_client.put(
+            f"/{project.pid}/report-settings",
+            json={
+                "report_title": "Project title",
+                "subtitle": "Project subtitle",
+                "primary_color": "#112233",
+                "header_text": "PROJECT HEAD",
+                "marking": "internal",
+            },
+        )
+        layout_look = (
+            await report_client.post(
+                f"/{project.pid}/report-looks",
+                json={
+                    "name": "Layout look",
+                    "primary_color": "#AABBCC",
+                    "header_text": "LAYOUT HEAD",
+                    "marking": "internal",
+                },
+            )
+        ).json()
+        explicit_look = (
+            await report_client.post(
+                f"/{project.pid}/report-looks",
+                json={
+                    "name": "Explicit look",
+                    "font": "dejavu-serif",
+                    "font_size_pt": 13,
+                    "primary_color": "#123456",
+                    "accent_color": "#654321",
+                    "header_text": "EXPLICIT HEAD",
+                    "footer_text": "EXPLICIT FOOT",
+                    "marking": "confidential",
+                    "show_document_id": True,
+                },
+            )
+        ).json()
+        layout = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts",
+                json={
+                    "name": "Layout with look",
+                    "blocks": _blocks("cover", "key_figures"),
+                    "look_id": layout_look["id"],
+                },
+            )
+        ).json()
+        body = (
+            await _generate(
+                project.pid,
+                {"format": "pdf", "layout_id": layout["id"], "look_id": explicit_look["id"]},
+            )
+        ).json()
+        report = await Report.objects.aget(pid=body["pid"])
+        style = report.snapshot["style"]
+        self.assertEqual(style["primary_color"], "#123456")
+        self.assertEqual(style["accent_color"], "#654321")
+        self.assertEqual(style["font"], "dejavu-serif")
+        self.assertEqual(style["font_size_pt"], 13)
+        self.assertEqual(style["header_text"], "EXPLICIT HEAD")
+        self.assertEqual(style["footer_text"], "EXPLICIT FOOT")
+        self.assertEqual(style["marking"], "confidential")
+        self.assertTrue(style["show_document_id"])
+        self.assertEqual(style["report_title"], "Project title")
+        self.assertEqual(style["subtitle"], "Project subtitle")
+        self.assertTrue(bytes(report.document).startswith(b"%PDF-"))
+
+    async def test_generate_blank_look_id_forces_platform_look_over_layout_look(self):
+        project = await _project()
+        await report_client.put(
+            f"/{project.pid}/report-settings",
+            json={
+                "report_title": "Project title",
+                "primary_color": "#112233",
+                "header_text": "PROJECT HEAD",
+                "marking": "internal",
+            },
+        )
+        look = (
+            await report_client.post(
+                f"/{project.pid}/report-looks",
+                json={
+                    "name": "Layout look",
+                    "primary_color": "#AABBCC",
+                    "header_text": "LAYOUT HEAD",
+                    "marking": "confidential",
+                },
+            )
+        ).json()
+        layout = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts",
+                json={
+                    "name": "Look layout",
+                    "blocks": _blocks("cover", "key_figures"),
+                    "look_id": look["id"],
+                },
+            )
+        ).json()
+        body = (
+            await _generate(
+                project.pid,
+                {"format": "pdf", "layout_id": layout["id"], "look_id": ""},
+            )
+        ).json()
+        report = await Report.objects.aget(pid=body["pid"])
+        style = report.snapshot["style"]
+        self.assertEqual(style["primary_color"], "#112233")
+        self.assertEqual(style["header_text"], "PROJECT HEAD")
+        self.assertEqual(style["marking"], "internal")
+        self.assertEqual(style["report_title"], "Project title")
+
+    async def test_generate_explicit_look_with_builtin_layout(self):
+        project = await _project()
+        await report_client.put(
+            f"/{project.pid}/report-settings",
+            json={"primary_color": "#112233", "header_text": "PROJECT HEAD"},
+        )
+        look = (
+            await report_client.post(
+                f"/{project.pid}/report-looks",
+                json={
+                    "name": "Built-in override look",
+                    "primary_color": "#ABCDEF",
+                    "header_text": "BUILTIN LOOK",
+                    "marking": "public",
+                },
+            )
+        ).json()
+        body = (
+            await _generate(
+                project.pid,
+                {"format": "pdf", "layout_id": "builtin-summary", "look_id": look["id"]},
+            )
+        ).json()
+        report = await Report.objects.aget(pid=body["pid"])
+        style = report.snapshot["style"]
+        self.assertEqual(style["primary_color"], "#abcdef")
+        self.assertEqual(style["header_text"], "BUILTIN LOOK")
+        self.assertEqual(style["marking"], "public")
+
+    async def test_generate_rejects_unknown_or_foreign_look(self):
+        project = await _project()
+        other = await _project("other-generate-look")
+        foreign = (
+            await report_client.post(
+                f"/{other.pid}/report-looks",
+                json={"name": "Foreign look", "primary_color": "#112233"},
+            )
+        ).json()
+        resp = await _generate(
+            project.pid, {"format": "pdf", "layout_id": "builtin-summary", "look_id": "missing"}
+        )
+        self.assertEqual(resp.status_code, 422)
+        resp = await _generate(
+            project.pid,
+            {"format": "pdf", "layout_id": "builtin-summary", "look_id": foreign["id"]},
+        )
+        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(await Report.objects.filter(project=project).acount(), 0)
+
     async def test_generate_without_look_still_uses_project_settings(self):
         project = await _project()
         await report_client.put(

@@ -812,10 +812,15 @@ async def generate_report(request, pid: uuid.UUID, data: ReportIn):
         .afirst()
     )
     next_version = (last_version or 0) + 1
-    look = None
-    if layout and not layout.get("built_in"):
-        row = layout["row"]
-        look = row.look if row.look_id else None
+    if data.look_id is None:
+        look = None
+        if layout and not layout.get("built_in"):
+            row = layout["row"]
+            look = row.look if row.look_id else None
+    elif data.look_id == "":
+        look = None
+    else:
+        look = await _look_or_422(project, data.look_id)
     style = _style(settings, look)
     style["report_version"] = next_version
     # the document id line: a stable id + a fingerprint of the snapshot
@@ -864,6 +869,7 @@ async def generate_report(request, pid: uuid.UUID, data: ReportIn):
             "sections": sections,
             "evaluations": evaluation_pids,
             "layout": (layout or {}).get("id"),
+            "look": str(look.pid) if look is not None else None,
             "version": next_version,
             "snapshotChecksum": report.snapshot_checksum,
             "systemVersion": version_ref.get("number"),

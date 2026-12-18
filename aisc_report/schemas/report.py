@@ -28,6 +28,8 @@ class ReportIn(Schema):
     evaluation_pids: list[str] = []
     sections: list[str] = []
     layout_id: str = ""          # a project layout pid or "builtin-<slug>"
+    # look override: None/omitted = inherit the layout's look; "" = Platform look; pid = project look
+    look_id: str | None = None
     version_pid: str = ""        # the AI-card version to report on ("" = latest)
     other_versions: bool = False
     compare_to: str = ""         # an earlier version pid to compare with
