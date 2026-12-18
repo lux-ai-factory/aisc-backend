@@ -63,7 +63,11 @@ _TITLE_DEFAULTS = {
 
 
 def style_of(snapshot: dict) -> dict | None:
-    """The document style: the first block option carrying one (the cover's, normally)."""
+    """The document style: the snapshot's top-level `style` when present, else
+    the first block option carrying one (the cover's, normally)."""
+    top = snapshot.get("style")
+    if isinstance(top, dict):
+        return top
     for block in snapshot.get("blocks") or []:
         options = block.get("options") or {}
         if isinstance(options.get("style"), dict):
@@ -98,9 +102,11 @@ def _table(headers: list[str], rows: list[list[str]]) -> str:
 # --- block fragments ------------------------------------------------------------
 
 
-def _section(block: dict, snapshot: dict, language: str) -> dict:
+def _section(block: dict, snapshot: dict, language: str, style: dict | None = None) -> dict:
     """One layout block as a section. `html` is filled in later for the async ones."""
-    options = block.get("options") or {}
+    options = dict(block.get("options") or {})
+    if "style" not in options and isinstance(style, dict):
+        options["style"] = style
     type_id = block.get("block_type") or ""
     title = options.get("title") or _TITLE_DEFAULTS.get(type_id, type_id.replace("_", " ").title())
     kind = None
@@ -192,8 +198,13 @@ def _cover(options: dict, snapshot: dict, t) -> str:
     return _block_render(
         "cover.html.j2",
         options={
-            "report_title": options.get("report_title") or project.get("name") or t("Report"),
-            "subtitle": options.get("subtitle") or "",
+            "report_title": (
+                options.get("report_title")
+                or style.get("report_title")
+                or project.get("name")
+                or t("Report")
+            ),
+            "subtitle": options.get("subtitle") or style.get("subtitle") or "",
         },
         logo=logo[0] if logo else None,
         marking=marking,
@@ -393,8 +404,12 @@ def _risk_classification(snapshot: dict, t) -> str:
 # --- the document ---------------------------------------------------------------
 
 
-async def build_sections(snapshot: dict, *, language: str = "en") -> list[dict]:
+async def build_sections(
+    snapshot: dict, *, language: str = "en", style: dict | None = None
+) -> list[dict]:
     t = _t(language)
+    if style is None:
+        style = snapshot.get("style") if isinstance(snapshot.get("style"), dict) else None
     blocks = snapshot.get("blocks") or []
     if not blocks:
         blocks = [
@@ -402,7 +417,7 @@ async def build_sections(snapshot: dict, *, language: str = "en") -> list[dict]:
             {"instance_id": "coverage", "block_type": "summary_coverage", "options": {}},
             {"instance_id": "results", "block_type": "test_results", "options": {}},
         ]
-    sections = [_section(block, snapshot, language) for block in blocks]
+    sections = [_section(block, snapshot, language, style=style) for block in blocks]
     for section in sections:
         # Markup so the document template prints the fragment, not its escaped text
         section["html"] = Markup(await _fragment(section, snapshot, language, t))
@@ -494,7 +509,7 @@ def _features(sections: list[dict], plan, style: dict | None) -> set[str]:
 async def render_html(snapshot: dict, *, style: dict | None = None, language: str = "en") -> str:
     t = _t(language)
     style = style if style is not None else style_of(snapshot)
-    sections = await build_sections(snapshot, language=language)
+    sections = await build_sections(snapshot, language=language, style=style)
     layout = snapshot.get("layout") or {}
     plan = structure.plan(
         sections,
@@ -532,5 +547,6 @@ async def render_pdf(snapshot: dict, *, style: dict | None = None, language: str
 
 
 async def render_docx(snapshot: dict, *, style: dict | None = None, language: str = "en") -> bytes:
-    sections = await build_sections(snapshot, language=language)
-    return docx_module.sections_to_docx(snapshot, sections)
+    style = style if style is not None else style_of(snapshot)
+    sections = await build_sections(snapshot, language=language, style=style)
+    return docx_module.sections_to_docx(snapshot, sections, style=style)

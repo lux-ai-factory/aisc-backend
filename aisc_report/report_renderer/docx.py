@@ -114,11 +114,15 @@ class _FragmentWriter(HTMLParser):
             pass
 
 
-def sections_to_docx(snapshot: dict, sections: list[dict]) -> bytes:
+def sections_to_docx(snapshot: dict, sections: list[dict], *, style: dict | None = None) -> bytes:
     """The report's sections as a Word document."""
     document = Document()
-    style = document.styles["Normal"]
-    style.font.size = Pt(10)
+    normal = document.styles["Normal"]
+    try:
+        size = float((style or {}).get("font_size_pt") or 10)
+    except (TypeError, ValueError):
+        size = 10
+    normal.font.size = Pt(min(16, max(8, size)))
     project = (snapshot.get("project") or {}).get("name") or ""
     document.add_heading(f"{project} — Report".strip(" —"), level=0)
     for section in sections:

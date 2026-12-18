@@ -22,7 +22,7 @@ import uuid
 
 from asgiref.sync import sync_to_async
 from django.http import HttpResponse
-from ninja import Router
+from ninja import Body, Router
 from ninja.errors import HttpError
 
 from aisc_backend.audit.log import log_action
@@ -32,7 +32,7 @@ from aisc_backend.flags import require_flag
 from aisc_evaluation.models import Evaluation
 from aisc_backend.models.project import Project
 from aisc_backend.models.system import SystemVersion
-from aisc_report.models import ProjectReportSettings, Report, ReportLayout
+from aisc_report.models import ProjectReportSettings, Report, ReportLayout, ReportLook
 from aisc_backend.repositories.project_repository import ProjectRepository
 from aisc_report.schemas.report import (
     FONT_CHOICES,
@@ -44,6 +44,8 @@ from aisc_report.schemas.report import (
     ReportIn,
     ReportLayoutIn,
     ReportLayoutOut,
+    ReportLookIn,
+    ReportLookOut,
     ReportOut,
     ReportSettingsIn,
     ReportSettingsOut,
@@ -88,10 +90,14 @@ def _logo(value) -> dict | None:
     return {"mime": mime, "data_base64": data[:LOGO_MAX_BASE64]}
 
 
-def _style(settings: ProjectReportSettings | None) -> dict:
+def _style(settings: ProjectReportSettings | None, look: ReportLook | None = None) -> dict:
     """The report's look, as the renderer takes it (inside the snapshot):
     the full contract — cover title/subtitle, colours, typeface, page
-    texts, marking, document id and logo."""
+    texts, marking, document id and logo.
+
+    A layout's named look overrides the project's look fields (including an
+    empty header/footer and a None logo, so the platform logo is not inherited);
+    report_title/subtitle stay from the project settings."""
     default = {
         "report_title": "", "subtitle": "",
         "primary_color": DEFAULT_PRIMARY_COLOR, "accent_color": DEFAULT_ACCENT_COLOR,
@@ -100,25 +106,125 @@ def _style(settings: ProjectReportSettings | None) -> dict:
         "marking": "none", "show_document_id": False, "logo": None,
     }
     if settings is None:
-        return default
-    size = settings.font_size_pt
+        style = dict(default)
+    else:
+        size = settings.font_size_pt
+        try:
+            size = float(size)
+        except (TypeError, ValueError):
+            size = DEFAULT_FONT_SIZE
+        style = {
+            "report_title": (settings.report_title or "")[:200],
+            "subtitle": (settings.subtitle or "")[:300],
+            "primary_color": _colour(settings.primary_color, DEFAULT_PRIMARY_COLOR),
+            "accent_color": _colour(settings.accent_color, DEFAULT_ACCENT_COLOR),
+            "font": settings.font if settings.font in _FONTS else DEFAULT_FONT,
+            "font_size_pt": min(16, max(8, round(size, 1))),
+            "header_text": (settings.header_text or "").strip()[:120],
+            "footer_text": (settings.footer_text or "").strip()[:120],
+            "marking": settings.marking if settings.marking in _MARKINGS else "none",
+            "show_document_id": bool(settings.show_document_id),
+            "logo": _logo(settings.logo),
+        }
+    if look is not None:
+        size = look.font_size_pt
+        try:
+            size = float(size)
+        except (TypeError, ValueError):
+            size = DEFAULT_FONT_SIZE
+        style.update({
+            "primary_color": _colour(look.primary_color, DEFAULT_PRIMARY_COLOR),
+            "accent_color": _colour(look.accent_color, DEFAULT_ACCENT_COLOR),
+            "font": look.font if look.font in _FONTS else DEFAULT_FONT,
+            "font_size_pt": min(16, max(8, round(size, 1))),
+            "header_text": (look.header_text or "").strip()[:120],
+            "footer_text": (look.footer_text or "").strip()[:120],
+            "marking": look.marking if look.marking in _MARKINGS else "none",
+            "show_document_id": bool(look.show_document_id),
+            "logo": _logo(look.logo),
+        })
+    return style
+
+
+def _look_fields(raw: dict) -> dict:
+    """Validate a look payload with the same rules as report settings."""
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
+        raise HttpError(422, "a look needs a name of at most 120 characters")
+    size = raw.get("font_size_pt")
     try:
         size = float(size)
     except (TypeError, ValueError):
         size = DEFAULT_FONT_SIZE
     return {
-        "report_title": (settings.report_title or "")[:200],
-        "subtitle": (settings.subtitle or "")[:300],
-        "primary_color": _colour(settings.primary_color, DEFAULT_PRIMARY_COLOR),
-        "accent_color": _colour(settings.accent_color, DEFAULT_ACCENT_COLOR),
-        "font": settings.font if settings.font in _FONTS else DEFAULT_FONT,
+        "name": name.strip(),
+        "font": raw.get("font") if raw.get("font") in _FONTS else DEFAULT_FONT,
         "font_size_pt": min(16, max(8, round(size, 1))),
-        "header_text": (settings.header_text or "").strip()[:120],
-        "footer_text": (settings.footer_text or "").strip()[:120],
-        "marking": settings.marking if settings.marking in _MARKINGS else "none",
-        "show_document_id": bool(settings.show_document_id),
-        "logo": _logo(settings.logo),
+        "primary_color": _colour(raw.get("primary_color"), DEFAULT_PRIMARY_COLOR),
+        "accent_color": _colour(raw.get("accent_color"), DEFAULT_ACCENT_COLOR),
+        "header_text": (raw.get("header_text") or "").strip()[:120],
+        "footer_text": (raw.get("footer_text") or "").strip()[:120],
+        "marking": raw.get("marking") if raw.get("marking") in _MARKINGS else "none",
+        "show_document_id": bool(raw.get("show_document_id")),
+        "logo": _logo(raw.get("logo")),
     }
+
+
+def _look_out(look: ReportLook) -> ReportLookOut:
+    return ReportLookOut(
+        id=str(look.pid),
+        name=look.name,
+        font=look.font,
+        font_size_pt=look.font_size_pt,
+        primary_color=look.primary_color,
+        accent_color=look.accent_color,
+        header_text=look.header_text,
+        footer_text=look.footer_text,
+        marking=look.marking,
+        show_document_id=look.show_document_id,
+        logo=look.logo,
+        updated_by=look.updated_by or "",
+        updated_at=look.updated_at.isoformat() if look.updated_at else None,
+    )
+
+
+async def _look_row(project: Project, look_id: str) -> ReportLook | None:
+    try:
+        look_pid = uuid.UUID(str(look_id))
+    except (ValueError, TypeError):
+        return None
+    return await ReportLook.objects.filter(project=project, pid=look_pid).afirst()
+
+
+async def _look_or_422(project: Project, look_id: str) -> ReportLook:
+    look = await _look_row(project, look_id)
+    if look is None:
+        raise HttpError(422, "no such look")
+    return look
+
+
+async def _look_or_404(project: Project, look_id: str) -> ReportLook:
+    look = await _look_row(project, look_id)
+    if look is None:
+        raise HttpError(404, "no such look")
+    return look
+
+
+async def _free_look_name(project: Project, name: str) -> str:
+    """The name, or "name (2)", "name (3)" ... when the project already has it,
+    keeping the result at most 120 characters."""
+    taken = {
+        n async for n in ReportLook.objects.filter(project=project).values_list("name", flat=True)
+    }
+    if name not in taken:
+        return name
+    n = 2
+    while True:
+        suffix = f" ({n})"
+        candidate = name[:120 - len(suffix)] + suffix
+        if candidate not in taken:
+            return candidate
+        n += 1
 
 
 def _settings_out(settings: ProjectReportSettings) -> ReportSettingsOut:
@@ -158,6 +264,7 @@ def _checksum_bytes(value) -> str:
 
 def _layout_out(layout) -> ReportLayoutOut:
     """A project layout row as the API answers it."""
+    look = layout.look if layout.look_id else None
     return ReportLayoutOut(
         id=str(layout.pid),
         name=layout.name,
@@ -167,6 +274,8 @@ def _layout_out(layout) -> ReportLayoutOut:
         numbering=layout.numbering,
         revision=layout.revision,
         built_in=False,
+        look_id=str(look.pid) if look is not None else None,
+        look_name=look.name if look is not None else "",
         created_at=layout.created_at.isoformat(),
         updated_at=layout.updated_at.isoformat(),
     )
@@ -196,7 +305,11 @@ async def _resolve_layout(project: Project, layout_id: str) -> dict | None:
         row_pid = uuid.UUID(str(layout_id))
     except (ValueError, TypeError):
         return None
-    row = await ReportLayout.objects.filter(project=project, pid=row_pid).afirst()
+    row = (
+        await ReportLayout.objects.select_related("look")
+        .filter(project=project, pid=row_pid)
+        .afirst()
+    )
     if row is None:
         return None
     return {
@@ -235,6 +348,100 @@ def _report_out(report: Report) -> ReportOut:
     )
 
 
+# --- looks ---------------------------------------------------------------------
+
+
+@router.get("/{pid}/report-looks", response=list[ReportLookOut])
+async def list_report_looks(request, pid: uuid.UUID):
+    project = await _project_for(request, pid)
+    return [
+        _look_out(look)
+        async for look in ReportLook.objects.filter(project=project)
+    ]
+
+
+@router.post("/{pid}/report-looks", response=ReportLookOut)
+async def create_report_look(request, pid: uuid.UUID, data: ReportLookIn):
+    project = await _project_for(request, pid, needed="editor")
+    caller = caller_of(request)
+    payload = data.model_dump() if hasattr(data, "model_dump") else data.dict()
+    fields = _look_fields(payload)
+    look = await ReportLook.objects.acreate(
+        project=project,
+        created_by=caller.subject,
+        updated_by=caller.subject,
+        **fields,
+    )
+    await _audit(request, "create", "report_look", look, pid)
+    return _look_out(look)
+
+
+@router.post("/{pid}/report-looks/import", response=ReportLookOut)
+async def import_report_look(request, pid: uuid.UUID, data: dict = Body(...)):
+    project = await _project_for(request, pid, needed="editor")
+    caller = caller_of(request)
+    if (
+        not isinstance(data, dict)
+        or data.get("format") != "aisc-report-look"
+        or data.get("version") != 1
+    ):
+        raise HttpError(422, "this file is not an exported report look")
+    fields = _look_fields(data)
+    fields["name"] = await _free_look_name(project, fields["name"])
+    look = await ReportLook.objects.acreate(
+        project=project,
+        created_by=caller.subject,
+        updated_by=caller.subject,
+        **fields,
+    )
+    await _audit(request, "import", "report_look", look, pid)
+    return _look_out(look)
+
+
+@router.put("/{pid}/report-looks/{look_id}", response=ReportLookOut)
+async def update_report_look(request, pid: uuid.UUID, look_id: str, data: ReportLookIn):
+    project = await _project_for(request, pid, needed="editor")
+    caller = caller_of(request)
+    look = await _look_or_404(project, look_id)
+    payload = data.model_dump() if hasattr(data, "model_dump") else data.dict()
+    fields = _look_fields(payload)
+    for key, value in fields.items():
+        setattr(look, key, value)
+    look.updated_by = caller.subject
+    await look.asave()
+    await _audit(request, "update", "report_look", look, pid)
+    return _look_out(look)
+
+
+@router.delete("/{pid}/report-looks/{look_id}", response={204: None})
+async def delete_report_look(request, pid: uuid.UUID, look_id: str):
+    project = await _project_for(request, pid, needed="editor")
+    look = await _look_or_404(project, look_id)
+    await _audit(request, "delete", "report_look", look, pid)
+    await look.adelete()
+    return 204, None
+
+
+@router.get("/{pid}/report-looks/{look_id}/export", response=dict)
+async def export_report_look(request, pid: uuid.UUID, look_id: str):
+    project = await _project_for(request, pid)
+    look = await _look_or_404(project, look_id)
+    return {
+        "format": "aisc-report-look",
+        "version": 1,
+        "name": look.name,
+        "font": look.font,
+        "font_size_pt": look.font_size_pt,
+        "primary_color": look.primary_color,
+        "accent_color": look.accent_color,
+        "header_text": look.header_text,
+        "footer_text": look.footer_text,
+        "marking": look.marking,
+        "show_document_id": look.show_document_id,
+        "logo": look.logo,
+    }
+
+
 # --- layouts -------------------------------------------------------------------
 
 
@@ -250,7 +457,10 @@ async def list_report_layouts(request, pid: uuid.UUID):
     """The built-in layouts (shared, read-only) then the project's own."""
     project = await _project_for(request, pid)
     out = [_builtin_out(b) for b in report_blocks.builtin_layouts()]
-    out.extend([_layout_out(row) async for row in ReportLayout.objects.filter(project=project)])
+    out.extend([
+        _layout_out(row)
+        async for row in ReportLayout.objects.filter(project=project).select_related("look")
+    ])
     return out
 
 
@@ -263,8 +473,10 @@ async def create_report_layout(request, pid: uuid.UUID, data: ReportLayoutIn):
     problems = report_blocks.validate_blocks(data.blocks)
     if problems:
         raise HttpError(422, _problems_message(problems))
+    look = await _look_or_422(project, data.look_id) if data.look_id else None
     layout = await ReportLayout.objects.acreate(
         project=project,
+        look=look,
         name=data.name.strip(),
         description=data.description,
         blocks=data.blocks,
@@ -322,6 +534,8 @@ async def update_report_layout(request, pid: uuid.UUID, layout_id: str, data: Re
     if problems:
         raise HttpError(422, _problems_message(problems))
     row = layout["row"]
+    look = await _look_or_422(project, data.look_id) if data.look_id else None
+    row.look = look
     row.name = data.name.strip() or row.name
     row.description = data.description
     row.blocks = data.blocks
@@ -359,8 +573,15 @@ async def duplicate_report_layout(
     if source is None:
         raise HttpError(404, "no such layout")
     name = (data.name if data else "") or f"{source['name']} (copy)"
+    source_row = source.get("row")
+    look = (
+        source_row.look
+        if source_row is not None and source_row.look_id
+        else None
+    )
     copy = await ReportLayout.objects.acreate(
         project=project,
+        look=look,
         name=name.strip(),
         description=source.get("description", ""),
         blocks=_fresh_instance_ids(source.get("blocks", [])),
@@ -399,6 +620,8 @@ async def preview_report_layout(
     """Render a layout to HTML against a version, without saving a report."""
     project = await _project_for(request, pid)
     data = data or LayoutPreviewIn()
+    look = await _look_or_422(project, data.look_id) if data.look_id else None
+    resolved = await _resolve_layout(project, layout_id)
     if data.blocks is not None:
         layout = {
             "id": layout_id,
@@ -408,16 +631,24 @@ async def preview_report_layout(
             "numbering": True,
             "revision": 0,
         }
+        if look is None and resolved and not resolved.get("built_in"):
+            row = resolved["row"]
+            look = row.look if row.look_id else None
     else:
-        layout = await _resolve_layout(project, layout_id)
-        if layout is None:
+        if resolved is None:
             raise HttpError(404, "no such layout")
+        layout = resolved
+        if look is None and not layout.get("built_in"):
+            row = layout["row"]
+            look = row.look if row.look_id else None
     problems = report_blocks.validate_blocks(layout["blocks"])
     if problems:
         raise HttpError(422, _problems_message(problems))
+    settings = await ProjectReportSettings.objects.filter(project=project).afirst()
     snapshot = await report_snapshot.build_snapshot(
         project, layout=layout, version_pid=data.version_pid or None, period=data.period,
     )
+    snapshot["style"] = _style(settings, look)
     document, _ = await report_render.render_document(snapshot, "html")
     return {
         "html": document.decode("utf-8"),
@@ -581,7 +812,11 @@ async def generate_report(request, pid: uuid.UUID, data: ReportIn):
         .afirst()
     )
     next_version = (last_version or 0) + 1
-    style = _style(settings)
+    look = None
+    if layout and not layout.get("built_in"):
+        row = layout["row"]
+        look = row.look if row.look_id else None
+    style = _style(settings, look)
     style["report_version"] = next_version
     # the document id line: a stable id + a fingerprint of the snapshot
     style["document_id"] = "AISC-" + str(pid).replace("-", "")[:12].upper()

@@ -16,6 +16,39 @@ from aisc_backend.models.project import Project
 from aisc_backend.models.system import SystemVersion
 
 
+class ReportLook(models.Model):
+    """A named report look: the project's reusable visual contract (typeface,
+    colours, page texts, marking, document id and logo). A layout may pick one
+    look; the project's `ProjectReportSettings` remains the platform/default look
+    and format/sections/title/subtitle."""
+
+    pid = models.UUIDField(default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="report_looks"
+    )
+    name = models.CharField(max_length=120)
+    font = models.CharField(max_length=32, default="inter")
+    font_size_pt = models.FloatField(default=11)
+    primary_color = models.CharField(max_length=7, default="#000fdf")
+    accent_color = models.CharField(max_length=7, default="#ff007e")
+    header_text = models.CharField(max_length=120, blank=True, default="")
+    footer_text = models.CharField(max_length=120, blank=True, default="")
+    marking = models.CharField(max_length=32, default="none")
+    show_document_id = models.BooleanField(default=False)
+    logo = models.JSONField(null=True, blank=True, default=None)  # {mime, data_base64}
+    created_by = models.CharField(max_length=255, blank=True, default="")
+    updated_by = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        app_label = "aisc_report"
+        ordering = ["name", "created_at"]
+
+    def __str__(self):  # pragma: no cover - debug helper
+        return f"report look {self.name} of {self.project.name}"
+
+
 class ReportLayout(models.Model):
     """A project's report layout: an ordered list of blocks, an index and
     numbering (the composer layout, folded into this app).
@@ -29,6 +62,13 @@ class ReportLayout(models.Model):
     pid = models.UUIDField(default=uuid.uuid4, editable=False)
     project = models.ForeignKey(
         Project, on_delete=models.CASCADE, related_name="report_layouts"
+    )
+    look = models.ForeignKey(
+        ReportLook,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="layouts",
     )
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True, default="")

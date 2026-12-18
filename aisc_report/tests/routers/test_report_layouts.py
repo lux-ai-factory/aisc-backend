@@ -16,7 +16,7 @@ from aisc_control_objectives.models import EvidenceLink
 from aisc_backend.models.project import Project
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_backend.models.system import System
-from aisc_report.models import Report, ReportLayout
+from aisc_report.models import Report, ReportLayout, ReportLook
 from aisc_backend.repositories.system_repository import SystemRepository
 from aisc_report.routers.report import _render_report, router as report_router
 from aisc_report.report_renderer import document as renderer_document
@@ -148,6 +148,49 @@ class ReportRenderTest(TestCase):
         self.assertEqual([s["type_id"] for s in sections], ["chapter", "test_results", "cover"])
         self.assertEqual(sections[0]["kind"], "chapter")
         self.assertEqual(sections[-1]["kind"], "cover")
+
+    async def test_top_level_style_is_applied_to_html_and_pdf(self):
+        snap = self._snapshot()
+        snap["style"] = {
+            "report_title": "Styled report",
+            "subtitle": "Styled subtitle",
+            "primary_color": "#112233",
+            "accent_color": "#445566",
+            "font": "dejavu-serif",
+            "font_size_pt": 12,
+            "header_text": "TOPHEAD",
+            "footer_text": "FOOT",
+            "marking": "confidential",
+            "show_document_id": True,
+            "logo": None,
+        }
+        blob, _ = await report_render.render_document(snap, "html")
+        html = blob.decode("utf-8")
+        self.assertIn("#112233", html)
+        self.assertIn("#445566", html)
+        self.assertIn("DejaVu Serif", html)
+        self.assertIn("TOPHEAD", html)
+        self.assertIn("FOOT", html)
+        self.assertIn("Confidential", html)
+        self.assertIn("Styled report", html)
+        self.assertIn("Styled subtitle", html)
+        pdf, ctype = await report_render.render_document(snap, "pdf")
+        self.assertTrue(pdf.startswith(b"%PDF-"))
+        self.assertEqual(ctype, "application/pdf")
+
+    async def test_block_option_style_still_wins_without_top_level(self):
+        snap = self._snapshot()
+        snap["blocks"][0]["options"]["style"] = {
+            "primary_color": "#abcdef",
+            "accent_color": "#123456",
+            "font": "inter",
+            "font_size_pt": 11,
+            "marking": "internal",
+        }
+        blob, _ = await report_render.render_document(snap, "html")
+        html = blob.decode("utf-8")
+        self.assertIn("#abcdef", html)
+        self.assertIn("Internal", html)
 
 
 # --- layout endpoints -----------------------------------------------------------
@@ -397,3 +440,371 @@ class ReportGenerationTest(TestCase):
         project = await _project(role=MembershipRole.Viewer)
         resp = await report_client.post(f"/{project.pid}/reports/generate", json={"format": "pdf"})
         self.assertEqual(resp.status_code, 403)
+
+    async def test_generate_uses_layout_look_over_project_settings(self):
+        project = await _project()
+        await report_client.put(
+            f"/{project.pid}/report-settings",
+            json={
+                "report_title": "Project title",
+                "subtitle": "Project subtitle",
+                "primary_color": "#112233",
+                "accent_color": "#445566",
+                "font": "dejavu-serif",
+                "font_size_pt": 12,
+                "header_text": "PROJECT HEAD",
+                "marking": "internal",
+            },
+        )
+        look = (
+            await report_client.post(
+                f"/{project.pid}/report-looks",
+                json={
+                    "name": "Named look",
+                    "primary_color": "#AABBCC",
+                    "accent_color": "#DDEEFF",
+                    "font": "roboto",
+                    "font_size_pt": 10,
+                    "header_text": "LOOK HEAD",
+                    "footer_text": "LOOK FOOT",
+                    "marking": "confidential",
+                    "show_document_id": True,
+                },
+            )
+        ).json()
+        layout = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts",
+                json={
+                    "name": "Look layout",
+                    "blocks": _blocks("cover", "key_figures"),
+                    "look_id": look["id"],
+                },
+            )
+        ).json()
+        body = (await _generate(project.pid, {"format": "pdf", "layout_id": layout["id"]})).json()
+        report = await Report.objects.aget(pid=body["pid"])
+        style = report.snapshot["style"]
+        self.assertEqual(style["primary_color"], "#aabbcc")
+        self.assertEqual(style["accent_color"], "#ddeeff")
+        self.assertEqual(style["font"], "roboto")
+        self.assertEqual(style["font_size_pt"], 10)
+        self.assertEqual(style["header_text"], "LOOK HEAD")
+        self.assertEqual(style["footer_text"], "LOOK FOOT")
+        self.assertEqual(style["marking"], "confidential")
+        self.assertTrue(style["show_document_id"])
+        self.assertEqual(style["report_title"], "Project title")
+        self.assertEqual(style["subtitle"], "Project subtitle")
+        self.assertTrue(bytes(report.document).startswith(b"%PDF-"))
+
+    async def test_generate_without_look_still_uses_project_settings(self):
+        project = await _project()
+        await report_client.put(
+            f"/{project.pid}/report-settings",
+            json={
+                "report_title": "Project title",
+                "primary_color": "#112233",
+                "header_text": "PROJECT HEAD",
+                "marking": "internal",
+            },
+        )
+        layout = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts",
+                json={"name": "Plain layout", "blocks": _blocks("cover", "key_figures")},
+            )
+        ).json()
+        self.assertIsNone(layout["look_id"])
+        body = (await _generate(project.pid, {"format": "pdf", "layout_id": layout["id"]})).json()
+        report = await Report.objects.aget(pid=body["pid"])
+        style = report.snapshot["style"]
+        self.assertEqual(style["primary_color"], "#112233")
+        self.assertEqual(style["header_text"], "PROJECT HEAD")
+        self.assertEqual(style["marking"], "internal")
+        self.assertEqual(style["report_title"], "Project title")
+
+
+class ReportLookEndpointsTest(TestCase):
+
+    async def _look(self, project, name="House look", **fields):
+        payload = {
+            "name": name,
+            "primary_color": "#112233",
+            "accent_color": "#445566",
+            "font": "roboto",
+            "font_size_pt": 12,
+            "header_text": "Header",
+            "footer_text": "Footer",
+            "marking": "internal",
+            "show_document_id": True,
+        }
+        payload.update(fields)
+        resp = await report_client.post(f"/{project.pid}/report-looks", json=payload)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()
+
+    async def test_look_crud_list_and_normalisation(self):
+        project = await _project()
+        resp = await report_client.post(
+            f"/{project.pid}/report-looks",
+            json={
+                "name": "  My look  ",
+                "font": "not-a-font",
+                "font_size_pt": 99,
+                "primary_color": "#ABCDEF",
+                "accent_color": "bad",
+                "header_text": "  head  ",
+                "footer_text": "f" * 200,
+                "marking": "not-a-marking",
+                "show_document_id": True,
+                "logo": {"mime": "image/gif", "data_base64": "x"},
+            },
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        created = resp.json()
+        self.assertEqual(created["name"], "My look")
+        self.assertEqual(created["font"], "inter")
+        self.assertEqual(created["font_size_pt"], 16)
+        self.assertEqual(created["primary_color"], "#abcdef")
+        self.assertEqual(created["accent_color"], "#ff007e")
+        self.assertEqual(created["header_text"], "head")
+        self.assertEqual(len(created["footer_text"]), 120)
+        self.assertEqual(created["marking"], "none")
+        self.assertTrue(created["show_document_id"])
+        self.assertIsNone(created["logo"])
+        self.assertEqual(created["updated_by"], "development")
+
+        await self._look(project, name="Alpha")
+        listing = (await report_client.get(f"/{project.pid}/report-looks")).json()
+        self.assertEqual([l["name"] for l in listing], ["Alpha", "My look"])
+
+        updated = (
+            await report_client.put(
+                f"/{project.pid}/report-looks/{created['id']}",
+                json={
+                    "name": "Renamed",
+                    "font": "dejavu-serif",
+                    "font_size_pt": 7,
+                    "primary_color": "#010203",
+                    "accent_color": "#040506",
+                    "marking": "confidential",
+                    "logo": {"mime": "image/png", "data_base64": "iVBORw0KGgo="},
+                },
+            )
+        ).json()
+        self.assertEqual(updated["name"], "Renamed")
+        self.assertEqual(updated["font"], "dejavu-serif")
+        self.assertEqual(updated["font_size_pt"], 8)
+        self.assertEqual(updated["marking"], "confidential")
+        self.assertEqual(updated["logo"]["mime"], "image/png")
+
+        deleted = await report_client.delete(f"/{project.pid}/report-looks/{created['id']}")
+        self.assertEqual(deleted.status_code, 204)
+        self.assertIsNone(await ReportLook.objects.filter(pid=created["id"]).afirst())
+
+    async def test_look_requires_name(self):
+        project = await _project()
+        resp = await report_client.post(f"/{project.pid}/report-looks", json={"name": "   "})
+        self.assertEqual(resp.status_code, 422)
+        resp = await report_client.post(f"/{project.pid}/report-looks", json={"name": "x" * 121})
+        self.assertEqual(resp.status_code, 422)
+
+    async def test_look_is_scoped_to_its_project(self):
+        project = await _project()
+        other = await _project("other-looks")
+        look = await self._look(project)
+        self.assertEqual(
+            (await report_client.put(
+                f"/{other.pid}/report-looks/{look['id']}", json={"name": "x"}
+            )).status_code,
+            404,
+        )
+        self.assertEqual(
+            (await report_client.delete(f"/{other.pid}/report-looks/{look['id']}")).status_code,
+            404,
+        )
+        self.assertEqual(
+            (await report_client.get(f"/{project.pid}/report-looks/not-a-uuid/export")).status_code,
+            404,
+        )
+
+    async def test_viewer_reads_but_cannot_write_looks(self):
+        project = await _project(role=MembershipRole.Viewer)
+        self.assertEqual((await report_client.get(f"/{project.pid}/report-looks")).status_code, 200)
+        resp = await report_client.post(f"/{project.pid}/report-looks", json={"name": "x"})
+        self.assertEqual(resp.status_code, 403)
+
+    async def test_export_import_round_trip_and_name_collision(self):
+        project = await _project()
+        other = await _project("other-import")
+        look = await self._look(project, name="Imported look")
+        exported = (
+            await report_client.get(f"/{project.pid}/report-looks/{look['id']}/export")
+        ).json()
+        self.assertEqual(exported["format"], "aisc-report-look")
+        self.assertEqual(exported["version"], 1)
+        self.assertEqual(
+            set(exported),
+            {
+                "format", "version", "name", "font", "font_size_pt", "primary_color",
+                "accent_color", "header_text", "footer_text", "marking",
+                "show_document_id", "logo",
+            },
+        )
+        same_resp = await report_client.post(
+            f"/{project.pid}/report-looks/import", json=exported
+        )
+        self.assertEqual(same_resp.status_code, 200, same_resp.text)
+        same = same_resp.json()
+        self.assertEqual(same["name"], "Imported look (2)")
+        self.assertEqual(same["primary_color"], "#112233")
+        again_resp = await report_client.post(
+            f"/{project.pid}/report-looks/import", json=exported
+        )
+        self.assertEqual(again_resp.status_code, 200, again_resp.text)
+        again = again_resp.json()
+        self.assertEqual(again["name"], "Imported look (3)")
+        imported_resp = await report_client.post(
+            f"/{other.pid}/report-looks/import", json=exported
+        )
+        self.assertEqual(imported_resp.status_code, 200, imported_resp.text)
+        imported = imported_resp.json()
+        self.assertEqual(imported["name"], "Imported look")
+        self.assertNotEqual(imported["id"], look["id"])
+
+    async def test_import_rejects_wrong_format_or_version(self):
+        project = await _project()
+        base = {"format": "aisc-report-look", "version": 1, "name": "x"}
+        for bad in (
+            {**base, "format": "other"},
+            {**base, "version": 2},
+            {},
+        ):
+            resp = await report_client.post(f"/{project.pid}/report-looks/import", json=bad)
+            self.assertEqual(resp.status_code, 422, resp.text)
+
+    async def test_layout_look_assignment_duplicate_clear_and_delete(self):
+        project = await _project()
+        other = await _project("other-layout-looks")
+        look = await self._look(project, name="Layout look")
+        other_look = await self._look(other, name="Foreign look")
+
+        created = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts",
+                json={"name": "With look", "blocks": _blocks("cover"), "look_id": look["id"]},
+            )
+        ).json()
+        self.assertEqual(created["look_id"], look["id"])
+        self.assertEqual(created["look_name"], "Layout look")
+
+        bad = await report_client.post(
+            f"/{project.pid}/report-layouts",
+            json={"name": "Bad look", "blocks": _blocks("cover"), "look_id": other_look["id"]},
+        )
+        self.assertEqual(bad.status_code, 422)
+        bad = await report_client.put(
+            f"/{project.pid}/report-layouts/{created['id']}",
+            json={"name": "Bad update", "blocks": _blocks("cover"), "look_id": "missing"},
+        )
+        self.assertEqual(bad.status_code, 422)
+
+        copy = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts/{created['id']}/duplicate", json={}
+            )
+        ).json()
+        self.assertEqual(copy["look_id"], look["id"])
+        self.assertEqual(copy["look_name"], "Layout look")
+
+        exported = (
+            await report_client.get(f"/{project.pid}/report-layouts/{created['id']}/export")
+        ).json()
+        self.assertNotIn("look_id", exported)
+        imported = (
+            await report_client.post(f"/{other.pid}/report-layouts/import", json=exported)
+        ).json()
+        self.assertIsNone(imported["look_id"])
+        self.assertEqual(imported["look_name"], "")
+
+        cleared = (
+            await report_client.put(
+                f"/{project.pid}/report-layouts/{created['id']}",
+                json={"name": "No look", "blocks": _blocks("cover"), "look_id": ""},
+            )
+        ).json()
+        self.assertIsNone(cleared["look_id"])
+        self.assertEqual(cleared["look_name"], "")
+
+        reassigned = (
+            await report_client.put(
+                f"/{project.pid}/report-layouts/{copy['id']}",
+                json={"name": "Copy", "blocks": _blocks("cover"), "look_id": look["id"]},
+            )
+        ).json()
+        self.assertEqual(reassigned["look_id"], look["id"])
+        deleted = await report_client.delete(f"/{project.pid}/report-looks/{look['id']}")
+        self.assertEqual(deleted.status_code, 204)
+        row = await ReportLayout.objects.aget(pid=copy["id"])
+        self.assertIsNone(row.look_id)
+
+    async def test_preview_uses_look_style(self):
+        project = await _project()
+        look = await self._look(
+            project,
+            name="Preview look",
+            primary_color="#224466",
+            accent_color="#553311",
+            header_text="PREVIEW HEAD",
+            marking="confidential",
+        )
+        layout = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts",
+                json={
+                    "name": "Preview layout",
+                    "blocks": _blocks("cover", "key_figures"),
+                    "look_id": look["id"],
+                },
+            )
+        ).json()
+        body = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts/{layout['id']}/preview", json={}
+            )
+        ).json()
+        html = body["html"]
+        self.assertIn("#224466", html)
+        self.assertIn("#553311", html)
+        self.assertIn("PREVIEW HEAD", html)
+        self.assertIn("Confidential", html)
+
+        # explicit look_id overrides the layout's own look
+        other_look = await self._look(
+            project, name="Override look", primary_color="#010203", header_text="OVERRIDE HEAD"
+        )
+        override = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts/{layout['id']}/preview",
+                json={"look_id": other_look["id"]},
+            )
+        ).json()
+        self.assertIn("#010203", override["html"])
+        self.assertIn("OVERRIDE HEAD", override["html"])
+
+        # unknown look for preview is 422
+        bad = await report_client.post(
+            f"/{project.pid}/report-layouts/{layout['id']}/preview",
+            json={"look_id": "missing"},
+        )
+        self.assertEqual(bad.status_code, 422)
+
+        # blocks override without look_id still inherits the resolved layout's look
+        blocks = (
+            await report_client.post(
+                f"/{project.pid}/report-layouts/{layout['id']}/preview",
+                json={"blocks": _blocks("cover", "key_figures")},
+            )
+        ).json()
+        self.assertIn("#224466", blocks["html"])
+        self.assertIn("PREVIEW HEAD", blocks["html"])

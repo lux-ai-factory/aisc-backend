@@ -92,15 +92,48 @@ class ReportOut(Schema):
     created_at: str
 
 
+class ReportLookIn(Schema):
+    """Create/update a named report look (the same look contract as the
+    project's report settings, without title/subtitle/format/sections)."""
+
+    name: str = ""
+    font: str = "inter"
+    font_size_pt: float = 11
+    primary_color: str = "#000fdf"
+    accent_color: str = "#ff007e"
+    header_text: str = ""
+    footer_text: str = ""
+    marking: str = "none"
+    show_document_id: bool = False
+    logo: dict[str, Any] | None = None
+
+
+class ReportLookOut(Schema):
+    id: str                     # the look pid
+    name: str
+    font: str
+    font_size_pt: float
+    primary_color: str
+    accent_color: str
+    header_text: str = ""
+    footer_text: str = ""
+    marking: str = "none"
+    show_document_id: bool = False
+    logo: dict[str, Any] | None = None
+    updated_by: str = ""
+    updated_at: str | None = None
+
+
 class ReportLayoutIn(Schema):
-    """Create/update a project layout: its ordered blocks and its index and
-    numbering flags."""
+    """Create/update a project layout: its ordered blocks, its index and
+    numbering flags, and the look it uses (optional)."""
 
     name: str
     description: str = ""
     blocks: list[dict[str, Any]] = []
     show_index: bool = True
     numbering: bool = True
+    look_id: str | None = ""
 
 
 class ReportLayoutOut(Schema):
@@ -112,6 +145,8 @@ class ReportLayoutOut(Schema):
     numbering: bool = True
     revision: int = 0
     built_in: bool = False
+    look_id: str | None = None
+    look_name: str = ""
     created_at: str | None = None
     updated_at: str | None = None
 
@@ -136,4 +171,5 @@ class LayoutPreviewIn(Schema):
     version_pid: str = ""
     period: str = ""
     blocks: list[dict[str, Any]] | None = None
+    look_id: str = ""
 
