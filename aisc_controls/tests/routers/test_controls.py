@@ -342,4 +342,97 @@ class ControlsLifecycleTest(TestCase):
         self.assertEqual(SCORE_LABELS[1], "Not started")
         self.assertEqual(SCORE_LABELS[5], "Optimized")
         self.assertEqual(readiness_percent([1, 5]), 50)  # (0 + 1) / 2 = 50%
+        self.assertEqual(readiness_percent([1, None, 5]), 50)  # None ignored
         self.assertIsNone(readiness_percent([]))
+        self.assertIsNone(readiness_percent([None, None]))
+
+    async def test_library_readiness_ignores_unscored_answers(self):
+        """GET /{pid}/controls must not 500 when a submission has answers with
+        score=None (text-only or unscored); readiness comes from scored answers."""
+        from aisc_controls.services.controls_scoring import readiness_percent
+
+        await _seed_controls()
+        project = await _project("controls-unscored")
+        await _install(project, "risk-management-checklist")
+        cl = await ProjectChecklist.objects.select_related("template").aget(
+            project=project
+        )
+        cl_pid = str(cl.pid)
+        questions = [q async for q in cl.template.questions.order_by("order")]
+        self.assertEqual(len(questions), 2)
+
+        # No answers yet: library is fine and readiness is absent.
+        resp = await control_client.get(f"/{project.pid}/controls")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(resp.json()[0]["latest_readiness"])
+
+        # Draft with only a text answer and score=None: library stays 200 and
+        # readiness is None (no scored answers).
+        draft = (await control_client.post(
+            f"/{project.pid}/controls/{cl_pid}/submissions",
+            json={"label": "Unscored round"},
+        )).json()
+        save = await control_client.post(
+            f"/{project.pid}/controls/submissions/{draft['pid']}/answers",
+            json=[{
+                "question_order": questions[0].order,
+                "answer": "called out with no score",
+                "score": None,
+            }],
+        )
+        self.assertEqual(save.status_code, 200, save.text)
+        resp = await control_client.get(f"/{project.pid}/controls")
+        self.assertEqual(resp.status_code, 200, resp.text)
+        library = resp.json()
+        self.assertEqual(library[0]["latest_version"], 1)
+        self.assertEqual(library[0]["latest_status"], "Draft")
+        self.assertIsNone(library[0]["latest_readiness"])
+
+        # The submissions list / detail endpoints use the same rule.
+        subs = (await control_client.get(
+            f"/{project.pid}/controls/{cl_pid}/submissions"
+        )).json()
+        self.assertEqual(subs[0]["readiness"], None)
+        detail = (await control_client.get(
+            f"/{project.pid}/controls/submissions/{draft['pid']}"
+        )).json()
+        self.assertEqual(detail["answers"][0]["score"], None)
+        self.assertIsNone(detail["readiness"])
+
+        # Mix a scored answer with the unscored one: readiness is computed from
+        # the scored answer only (5 -> 100%), and the library still returns 200.
+        save = await control_client.post(
+            f"/{project.pid}/controls/submissions/{draft['pid']}/answers",
+            json=[
+                {
+                    "question_order": questions[0].order,
+                    "answer": "still unscored",
+                    "score": None,
+                },
+                {
+                    "question_order": questions[1].order,
+                    "answer": "fully optimized",
+                    "score": 5,
+                },
+            ],
+        )
+        self.assertEqual(save.status_code, 200, save.text)
+        resp = await control_client.get(f"/{project.pid}/controls")
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()[0]["latest_readiness"], 100)
+        subs = (await control_client.get(
+            f"/{project.pid}/controls/{cl_pid}/submissions"
+        )).json()
+        self.assertEqual(subs[0]["readiness"], 100)
+        detail = (await control_client.get(
+            f"/{project.pid}/controls/submissions/{draft['pid']}"
+        )).json()
+        self.assertEqual(detail["readiness"], 100)
+        self.assertEqual(
+            sorted(answer["score"] for answer in detail["answers"] if answer["score"] is not None),
+            [5],
+        )
+        # Robustness of the scoring service itself: None entries are ignored,
+        # valid scores keep the same semantics.
+        self.assertEqual(readiness_percent([None, 3, None]), 50)
+        self.assertIsNone(readiness_percent([None, None]))

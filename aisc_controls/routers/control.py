@@ -76,15 +76,14 @@ async def _checklist_out_with_submissions(
         latest = submissions[0]
         out.latest_version = latest.version
         out.latest_status = latest.status
-        answered = await SubmissionAnswer.objects.filter(
-            submission=latest, score__isnull=False
-        ).acount()
         total = await ControlQuestion.objects.filter(template=cl.template).acount()
         scores = [
             a.score
-            async for a in SubmissionAnswer.objects.filter(submission=latest).only("score")
+            async for a in SubmissionAnswer.objects.filter(
+                submission=latest, score__isnull=False
+            ).only("score")
         ]
-        if answered and total:
+        if total:
             out.latest_readiness = controls_scoring.readiness_percent(scores)
     return out
 
