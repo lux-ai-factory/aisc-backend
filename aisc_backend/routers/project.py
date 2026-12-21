@@ -620,7 +620,7 @@ async def create_project_component(request, pid: uuid.UUID, data: AIComponentInS
         component_roles.validate_tool_role(component, roles)
     except ValueError as exc:
         raise HttpError(400, str(exc)) from exc
-    if component_roles.ROLE_TOOL in roles:
+    if any(role in component_roles.TOOL_FAMILY_ROLES for role in roles):
         component.preset = component.preset or "llm"
     saved = await ai_component_repository.save(component)
     await component_roles.set_roles(saved, roles)
@@ -754,15 +754,15 @@ async def create_project_model(request, pid: uuid.UUID, data: AIComponentInSchem
 
 @router.get("/{pid}/endpoints", response=list[AIComponentOutSchema])
 async def list_project_endpoints(request, pid: uuid.UUID):
-    """Endpoint components carrying the ``tool`` role (configurator/assistant,
-    test tools, judges/generators; ADR 0024)."""
+    """Endpoint components carrying a tool-family role (``tool`` or a helper
+    role: judge/attacker/grader/embedder/generator; ADR 0024)."""
     project = await project_repository.get(pid, True)
     await role_or_404(request, project)
     rows = [
         component
         async for component in AIComponent.objects.filter(
             project=project,
-            role_rows__role=component_roles.ROLE_TOOL,
+            role_rows__role__in=component_roles.TOOL_FAMILY_ROLES,
             component_type=AIComponentType.ENDPOINT,
         ).distinct().order_by("name")
     ]

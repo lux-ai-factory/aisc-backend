@@ -432,7 +432,11 @@ class ProjectComponentRouterTestCase(TestCase):
         )
 
         endpoints = (await client.get(f"/{project.pid}/endpoints")).json()
-        self.assertEqual({e["name"] for e in endpoints}, {"cfg llm", "judge llm"})
+        # `assessed llm` also gained the helper role `generator` above, so it is
+        # part of the tool family too (one component can be assessed and a tool).
+        self.assertEqual(
+            {e["name"] for e in endpoints}, {"assessed llm", "cfg llm", "judge llm"}
+        )
         system_components = (await client.get(f"/{project.pid}/aisystem")).json()["components"]
         self.assertEqual([c["name"] for c in system_components], ["assessed llm"])
 
@@ -497,6 +501,62 @@ class ProjectComponentRouterTestCase(TestCase):
             },
             {"name": "bad role", "roles": [""], "component_type": "dataset"},
             {"name": "bad slug", "roles": ["Bad Role"], "component_type": "dataset"},
+        ]
+        for payload in bad_payloads:
+            resp = await client.post(f"/{project.pid}/components", json=payload)
+            self.assertEqual(resp.status_code, 400, payload)
+        self.assertEqual(await AIComponent.objects.filter(project=project).acount(), before)
+
+    async def test_helper_roles_form_the_tool_family(self):
+        from aisc_backend.services import component_roles
+
+        project = await owned_project()
+        helper_roles = ("judge", "attacker", "grader", "embedder", "generator")
+        for role in helper_roles:
+            resp = await client.post(
+                f"/{project.pid}/components",
+                json={
+                    "name": f"{role} llm",
+                    "roles": [role],
+                    "component_type": "endpoint",
+                    "adapter": "openai",
+                    "protocol": "openai-chat",
+                    "url": "https://helper.example/v1",
+                },
+            )
+            self.assertEqual(200, resp.status_code, f"{role}: {resp.text}")
+            body = resp.json()
+            self.assertEqual(body["roles"], [role])
+            self.assertEqual(body["preset"], "llm")
+
+        endpoints = (await client.get(f"/{project.pid}/endpoints")).json()
+        self.assertEqual({e["name"] for e in endpoints}, {f"{r} llm" for r in helper_roles})
+        for endpoint in endpoints:
+            role = endpoint["name"].split()[0]
+            self.assertEqual(endpoint["roles"], [role])
+
+        # Helper-role components are still not part of the assessed system.
+        system_components = (await client.get(f"/{project.pid}/aisystem")).json()["components"]
+        self.assertEqual(system_components, [])
+
+        # components_with_role(tool) includes the whole tool family.
+        by_role = await component_roles.components_with_role(project, component_roles.ROLE_TOOL)
+        self.assertEqual({c.name for c in by_role}, {f"{r} llm" for r in helper_roles})
+
+        # Helper roles obey the same LLM-endpoint rule as generic `tool`.
+        before = await AIComponent.objects.filter(project=project).acount()
+        bad_payloads = [
+            {"name": "ds", "roles": ["judge"], "component_type": "dataset"},
+            {
+                "name": "rest judge", "roles": ["attacker"],
+                "component_type": "endpoint", "adapter": "rest",
+                "protocol": "rest", "url": "https://x.example",
+            },
+            {
+                "name": "no url", "roles": ["grader"],
+                "component_type": "endpoint", "adapter": "openai",
+                "protocol": "openai-chat", "url": "",
+            },
         ]
         for payload in bad_payloads:
             resp = await client.post(f"/{project.pid}/components", json=payload)

@@ -248,10 +248,10 @@ class ComponentRouterTestCase(TestCase):
     async def test_update_component_roles_are_multi_valued_and_validated(self):
         dataset = await self._component(AIComponentType.DATASET)
         res = await client.patch(
-            f"/{dataset.pid}", json={"roles": ["judge", "assessed", "judge"]},
+            f"/{dataset.pid}", json={"roles": ["reviewer", "assessed", "reviewer"]},
         )
         self.assertEqual(res.status_code, 200, res.text)
-        self.assertEqual(res.json()["roles"], ["assessed", "judge"])
+        self.assertEqual(res.json()["roles"], ["assessed", "reviewer"])
 
         llm = await self._component(
             AIComponentType.ENDPOINT, url="https://llm.example/v1",
@@ -263,9 +263,23 @@ class ComponentRouterTestCase(TestCase):
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(res.json()["roles"], ["generator", "tool"])
 
-        # tool only fits an OpenAI-compatible LLM endpoint
-        res = await client.patch(f"/{dataset.pid}", json={"roles": ["tool"]})
+        # A helper role is accepted on an OpenAI-compatible LLM endpoint and is
+        # stored exactly as submitted (not expanded with generic `tool`).
+        res = await client.patch(f"/{llm.pid}", json={"roles": ["judge"]})
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["roles"], ["judge"])
+
+        # The whole tool family only fits an OpenAI-compatible LLM endpoint.
+        for role in ("tool", "judge", "attacker", "grader", "embedder", "generator"):
+            res = await client.patch(f"/{dataset.pid}", json={"roles": [role]})
+            self.assertEqual(res.status_code, 400, role)
+            self.assertIn(role, res.text)
+        no_url = await self._component(
+            AIComponentType.ENDPOINT, url="", protocol="openai-chat", adapter="openai",
+        )
+        res = await client.patch(f"/{no_url.pid}", json={"roles": ["judge"]})
         self.assertEqual(res.status_code, 400)
+        self.assertIn("judge", res.text)
         # invalid slugs are refused and leave existing roles untouched
         before = (await client.get(f"/{dataset.pid}")).json()["roles"]
         res = await client.patch(f"/{dataset.pid}", json={"roles": ["not a slug"]})

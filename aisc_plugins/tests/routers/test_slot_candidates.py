@@ -186,6 +186,59 @@ class SlotCandidatesTestCase(TestCase):
             ["assessed", "tool"],
         )
 
+    async def test_helper_roles_satisfy_tool_family_slot_requirements(self):
+        import unittest.mock as mock
+        judge_only = await AIComponent.objects.acreate(
+            project=self.project, name="a judge", description="", data="",
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+            adapter="openai",
+        )
+        await _with_roles(judge_only, "judge")
+        tool_only = await AIComponent.objects.acreate(
+            project=self.project, name="b tool", description="", data="",
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+            adapter="openai",
+        )
+        await _with_roles(tool_only, "tool")
+        both = await AIComponent.objects.acreate(
+            project=self.project, name="c both", description="", data="",
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+            adapter="openai",
+        )
+        await _with_roles(both, "judge", "tool")
+
+        with mock.patch(
+            "aisc_plugins.routers.plugin.plugin_loader",
+            **self._loader([_slot("tool", ["openai-chat"], roles=("tool",))]),
+        ):
+            res = await client.get(f"/{self.plugin.pid}/slots/tool/candidates")
+        self.assertEqual(200, res.status_code, res.text)
+        candidates = {c["name"]: c for c in res.json()["candidates"]}
+        self.assertEqual(set(candidates), {"a judge", "b tool", "c both"})
+        # Stored/API roles stay exact: a helper role is not expanded with `tool`.
+        self.assertEqual(candidates["a judge"]["roles"], ["judge"])
+        self.assertEqual(candidates["b tool"]["roles"], ["tool"])
+
+        with mock.patch(
+            "aisc_plugins.routers.plugin.plugin_loader",
+            **self._loader([_slot("judge", ["openai-chat"], roles=("tool", "judge"))]),
+        ):
+            res = await client.get(f"/{self.plugin.pid}/slots/judge/candidates")
+        self.assertEqual(200, res.status_code, res.text)
+        self.assertEqual(
+            [c["name"] for c in res.json()["candidates"]], ["a judge", "c both"]
+        )
+
+        with mock.patch(
+            "aisc_plugins.routers.plugin.plugin_loader",
+            **self._loader([_slot("only-judge", ["openai-chat"], roles=("judge",))]),
+        ):
+            res = await client.get(f"/{self.plugin.pid}/slots/only-judge/candidates")
+        self.assertEqual(200, res.status_code, res.text)
+        self.assertEqual(
+            [c["name"] for c in res.json()["candidates"]], ["a judge", "c both"]
+        )
+
     async def test_unknown_slot_404(self):
         import unittest.mock as mock
         with mock.patch(

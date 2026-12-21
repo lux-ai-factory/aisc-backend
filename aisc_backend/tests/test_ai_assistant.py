@@ -24,17 +24,18 @@ async def _project(name="assistant", role=MembershipRole.Owner):
     return project
 
 
-async def _model_endpoint(project, name, url, *, model="", key=None):
-    """An OpenAI-compatible endpoint component with the ``tool`` role (ADR 0024)."""
+async def _model_endpoint(project, name, url, *, model="", key=None, roles=("tool",)):
+    """An OpenAI-compatible endpoint component with tool-family role(s) (ADR 0024)."""
     component = await AIComponent.objects.acreate(
         project=project, name=name, description="",
         component_type=AIComponentType.ENDPOINT, url=url,
         protocol="openai-chat", adapter="openai",
         adapter_config=({"model": model} if model else {}),
     )
-    await AIComponentRole.objects.acreate(
-        component=component, role="tool", name="tool", description="",
-    )
+    for role in roles:
+        await AIComponentRole.objects.acreate(
+            component=component, role=role, name=role, description="",
+        )
     if key is not None:
         key_name = component_secrets.component_key_name(component.pid)
         await component_secrets.set_secret(project.pk, key_name, key)
@@ -84,6 +85,43 @@ class ResolveChatTest(TestCase):
             api_key_setting="CONTROL_OBJECTIVES_LLM_API_KEY",
         )
         self.assertTrue(callable(chat))
+
+    async def test_a_helper_role_endpoint_is_selected_without_generic_tool(self):
+        project = await _project()
+        helper = await _model_endpoint(
+            project, "judge", "https://models.example/v1", model="m", roles=("judge",)
+        )
+        chat = await ai_assistant.resolve_chat(
+            project,
+            purpose="the risk mapper",
+            base_url_setting="CONTROL_OBJECTIVES_LLM_BASE_URL",
+            model_setting="CONTROL_OBJECTIVES_LLM_MODEL",
+            api_key_setting="CONTROL_OBJECTIVES_LLM_API_KEY",
+        )
+        self.assertTrue(callable(chat))
+        from aisc_backend.models.project_config import ProjectConfig, ProjectConfigCategory
+
+        await ProjectConfig.objects.acreate(
+            project=project, name="ai_assistant", description="",
+            key="ai_assistant", category=ProjectConfigCategory.VARIABLES,
+            json_value={"type": "string", "value": str(helper.pid)},
+        )
+        self.assertEqual((await ai_assistant._chosen_component(project)).pk, helper.pk)
+
+    async def test_an_assessed_only_endpoint_is_not_selected_as_assistant_model(self):
+        project = await _project()
+        await _model_endpoint(
+            project, "assessed llm", "https://models.example/v1",
+            model="m", roles=("assessed",),
+        )
+        with self.assertRaises(ai_assistant.NoModelConfigured):
+            await ai_assistant.resolve_chat(
+                project,
+                purpose="the risk mapper",
+                base_url_setting="CONTROL_OBJECTIVES_LLM_BASE_URL",
+                model_setting="CONTROL_OBJECTIVES_LLM_MODEL",
+                api_key_setting="CONTROL_OBJECTIVES_LLM_API_KEY",
+            )
 
     async def test_a_model_at_an_internal_address_is_refused_before_the_call(self):
         project = await _project()

@@ -161,6 +161,34 @@ class EvaluationCreateAdapterTestCase(TestCase):
         self.assertEqual(200, response.status_code, response.text)
         self.assertTrue(await EvaluationInput.objects.aexists())
 
+    async def test_a_helper_role_effectively_satisfies_tool_and_itself(self):
+        component = await self._component(
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+            adapter="openai", url="https://models.example/v1",
+        )
+        await AIComponentRole.objects.acreate(
+            component=component, role="judge", name="judge", description="",
+        )
+        slot = _slot("target", ["openai-chat"], roles=["tool", "judge"])
+        response = await self._create(component, slot=slot)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertTrue(await EvaluationInput.objects.aexists())
+
+    async def test_a_tool_role_does_not_satisfy_a_helper_role(self):
+        component = await self._component(
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+            adapter="openai", url="https://models.example/v1",
+        )
+        await AIComponentRole.objects.acreate(
+            component=component, role="tool", name="tool", description="",
+        )
+        response = await self._create(
+            component, slot=_slot("target", ["openai-chat"], roles=["judge"]),
+        )
+        self.assertEqual(400, response.status_code, response.text)
+        self.assertIn("judge", response.text)
+        self.assertFalse(await EvaluationInput.objects.aexists())
+
     async def test_a_component_from_another_project_is_not_found(self):
         other = await Project.objects.acreate(name="other", status=ProjectStatus.Ready)
         component = await AIComponent.objects.acreate(

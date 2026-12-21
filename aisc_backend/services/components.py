@@ -352,8 +352,11 @@ def resolve_input_adapter(
             component_roles_list if component_roles_list is not None
             else getattr(component, "roles", []) or []
         )
-        missing = sorted(set(component_roles.normalize_roles(required_roles)) - set(have_roles))
-        if missing:
+        if not component_roles.roles_fit(have_roles, required_roles):
+            effective = set(component_roles.effective_roles(have_roles))
+            missing = sorted(
+                set(component_roles.normalize_roles(required_roles)) - effective
+            )
             raise ValueError(
                 f"component {component.name!r} does not have required role(s): "
                 f"{', '.join(missing)}"

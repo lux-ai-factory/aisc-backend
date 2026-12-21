@@ -8,6 +8,7 @@ from django.test import SimpleTestCase
 from unittest.mock import patch
 
 from aisc_backend.models.ai_system import AIComponent, AIComponentType
+from aisc_backend.services import component_roles
 from aisc_backend.services import components as component_service
 from aisc_plugin_interface.models.evaluation_input import InputDefinition, InputType
 from aisc_plugin_interface.adapters import BUILTIN_ADAPTERS, DataAdapter
@@ -55,6 +56,42 @@ class PresetTestCase(SimpleTestCase):
     def test_unknown_preset_is_rejected(self):
         with self.assertRaises(ValueError):
             component_service.apply_preset(_component(), "nope", {})
+
+
+class ComponentRolesTestCase(SimpleTestCase):
+    def test_helper_roles_effectively_include_tool_without_expanding_stored_roles(self):
+        self.assertEqual(set(component_roles.effective_roles(["judge"])), {"judge", "tool"})
+        self.assertEqual(component_roles.effective_roles(["tool"]), ["tool"])
+        self.assertEqual(component_roles.effective_roles(["assessed"]), ["assessed"])
+        for role in component_roles.HELPER_ROLES:
+            self.assertIn("tool", component_roles.effective_roles([role]))
+
+    def test_roles_fit_uses_effective_roles(self):
+        self.assertTrue(component_roles.roles_fit(["judge"], ["tool"]))
+        self.assertTrue(component_roles.roles_fit(["judge"], ["tool", "judge"]))
+        self.assertFalse(component_roles.roles_fit(["tool"], ["judge"]))
+        self.assertFalse(component_roles.roles_fit(["assessed"], ["tool"]))
+
+    def test_validate_tool_role_restricts_the_whole_tool_family_to_llm_endpoints(self):
+        good = _component(
+            component_type=AIComponentType.ENDPOINT, adapter="openai",
+            protocol="openai-chat", url="https://models.example/v1",
+        )
+        for role in ("tool", *component_roles.HELPER_ROLES):
+            component_roles.validate_tool_role(good, [role])
+
+        dataset = _component(component_type=AIComponentType.DATASET)
+        with self.assertRaises(ValueError) as caught:
+            component_roles.validate_tool_role(dataset, ["attacker"])
+        self.assertIn("attacker", str(caught.exception))
+
+        no_url = _component(
+            component_type=AIComponentType.ENDPOINT, adapter="openai",
+            protocol="openai-chat", url="",
+        )
+        with self.assertRaises(ValueError) as caught:
+            component_roles.validate_tool_role(no_url, ["grader"])
+        self.assertIn("grader", str(caught.exception))
 
 
 class SlotFitTestCase(SimpleTestCase):
@@ -285,6 +322,31 @@ class ResolveInputAdapterTestCase(SimpleTestCase):
             component_roles_list=["tool", "judge"],
         )
         self.assertEqual(adapter, "openai")
+
+    def test_helper_roles_satisfy_tool_family_requirements_at_evaluation_time(self):
+        component = _component(
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+        )
+        slot = InputDefinition(
+            name="s", label="S", input_type=InputType.LLM,
+            accepts=["openai-chat"], roles=["tool", "judge"],
+        )
+        adapter, _, _ = component_service.resolve_input_adapter(
+            slot, component, None, None, list(BUILTIN_ADAPTERS),
+            component_roles_list=["judge"],
+        )
+        self.assertEqual(adapter, "openai")
+
+        judge_slot = InputDefinition(
+            name="s", label="S", input_type=InputType.LLM,
+            accepts=["openai-chat"], roles=["judge"],
+        )
+        with self.assertRaises(ValueError) as ctx:
+            component_service.resolve_input_adapter(
+                judge_slot, component, None, None, list(BUILTIN_ADAPTERS),
+                component_roles_list=["tool"],
+            )
+        self.assertIn("judge", str(ctx.exception))
 
     def test_a_slot_with_no_required_roles_accepts_any_compatible_component(self):
         slot = InputDefinition(
