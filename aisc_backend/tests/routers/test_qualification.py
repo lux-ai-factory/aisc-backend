@@ -340,7 +340,7 @@ class ServiceDefaultQuestionnaireTest(TestCase):
     async def test_default_endpoint_serves_the_service_shape(self):
         doc = {
             "questionnaireId": "annex-iv-default",
-            "questionnaireName": "Annex IV default",
+            "questionnaireName": "EU AI Act - Annex IV default",
             "description": "Annex IV",
             "versionNumber": 1,
             "questions": [],
@@ -353,7 +353,7 @@ class ServiceDefaultQuestionnaireTest(TestCase):
         self.assertEqual(resp.status_code, 200, resp.text)
         body = resp.json()
         self.assertEqual(body["id"], "annex-iv-default")
-        self.assertEqual(body["name"], "Annex IV default")
+        self.assertEqual(body["name"], "EU AI Act - Annex IV default")
         self.assertEqual(body["version"], 1)
         self.assertEqual(body["definition"], doc)
 

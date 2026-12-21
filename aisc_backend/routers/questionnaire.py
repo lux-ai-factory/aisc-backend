@@ -151,7 +151,7 @@ async def get_default_questionnaire(request):
         raise HttpError(404, "no default questionnaire configured")
     return DefaultQuestionnaireOut(
         id=doc.get("questionnaireId") or qualification_service.DEFAULT_QUESTIONNAIRE_ID,
-        name=doc.get("questionnaireName") or "Annex IV default",
+        name=doc.get("questionnaireName") or "EU AI Act - Annex IV default",
         description=doc.get("description") or "",
         version=doc.get("versionNumber") or 1,
         definition=doc,
