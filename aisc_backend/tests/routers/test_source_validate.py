@@ -7,6 +7,7 @@ from ninja.testing import TestAsyncClient
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_backend.repositories.project_repository import ProjectRepository
 from aisc_backend.routers.project import router
+from config.settings import MODEL_LISTING_SSL_VERIFY
 
 client = TestAsyncClient(router)
 
@@ -22,6 +23,20 @@ async def owned_project():
 class _Response:
     def __init__(self, status_code: int):
         self.status_code = status_code
+
+
+class _StreamResponse(_Response):
+    """Minimal streaming context manager: status/headers only, no body read."""
+
+    def __init__(self, status_code: int, headers: dict | None = None):
+        super().__init__(status_code)
+        self.headers = headers or {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
 
 
 class ValidateSourceTestCase(TestCase):
@@ -42,6 +57,7 @@ class ValidateSourceTestCase(TestCase):
         # The token is sent as a bearer header and never returned (I7).
         _, kwargs = head.call_args
         self.assertEqual(kwargs["headers"], {"Authorization": "Bearer tok"})
+        self.assertEqual(kwargs["verify"], MODEL_LISTING_SSL_VERIFY)
         self.assertNotIn("tok", res.content.decode())
 
     async def test_a_reachable_pathless_url_is_an_endpoint(self):
@@ -121,9 +137,54 @@ class ValidateSourceTestCase(TestCase):
         self.assertEqual(body["kind"], "unknown")
         self.assertIn("404", body["error"])
 
+    async def test_head_failure_falls_back_to_streaming_get_for_endpoint(self):
+        project = await owned_project()
+        with patch(
+            "aisc_backend.routers.project.httpx.head", side_effect=OSError("no head")
+        ), patch(
+            "aisc_backend.routers.project.httpx.stream",
+            return_value=_StreamResponse(404),
+        ) as stream:
+            res = await client.post(
+                f"/{project.pid}/sources/validate",
+                json={"source": "url", "source_config": {"url": "https://api.test/v1"}, "secret": "tok"},
+            )
+        self.assertEqual(res.status_code, 200, res.data)
+        body = res.json()
+        self.assertTrue(body["exists"])
+        self.assertEqual(body["status"], 404)
+        self.assertEqual(body["kind"], "endpoint")
+        self.assertIsNone(body["error"])
+        args, kwargs = stream.call_args
+        self.assertEqual(args, ("GET", "https://api.test/v1"))
+        self.assertEqual(kwargs["headers"], {"Authorization": "Bearer tok"})
+        self.assertEqual(kwargs["verify"], MODEL_LISTING_SSL_VERIFY)
+
+    async def test_head_failure_falls_back_to_streaming_get_for_file(self):
+        project = await owned_project()
+        with patch(
+            "aisc_backend.routers.project.httpx.head", side_effect=OSError("no head")
+        ), patch(
+            "aisc_backend.routers.project.httpx.stream",
+            return_value=_StreamResponse(200),
+        ):
+            res = await client.post(
+                f"/{project.pid}/sources/validate",
+                json={"source": "url", "source_config": {"url": "https://x/y.onnx"}},
+            )
+        body = res.json()
+        self.assertTrue(body["exists"])
+        self.assertEqual(body["status"], 200)
+        self.assertEqual(body["format"], "onnx")
+        self.assertEqual(body["kind"], "file")
+
     async def test_an_unreachable_url_is_a_result_not_a_crash(self):
         project = await owned_project()
-        with patch("aisc_backend.routers.project.httpx.head", side_effect=OSError("boom")):
+        with patch(
+            "aisc_backend.routers.project.httpx.head", side_effect=OSError("boom")
+        ), patch(
+            "aisc_backend.routers.project.httpx.stream", side_effect=OSError("boom")
+        ):
             res = await client.post(
                 f"/{project.pid}/sources/validate",
                 json={"source": "url", "source_config": {"url": "https://x/y.csv"}},

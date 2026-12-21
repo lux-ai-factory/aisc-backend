@@ -522,16 +522,28 @@ async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
             token = decrypt_value(stored.encrypted_value)
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
-        response = httpx.head(
-            url, headers=headers, timeout=10.0, follow_redirects=True
-        )
-        raw_content_type = (getattr(response, "headers", {}) or {}).get("content-type")
+        try:
+            response = httpx.head(
+                url, headers=headers, timeout=10.0, follow_redirects=True,
+                verify=MODEL_LISTING_SSL_VERIFY,
+            )
+            status_code = response.status_code
+            raw_content_type = (getattr(response, "headers", {}) or {}).get("content-type")
+        except Exception:
+            # Some servers/endpoints reject or close HEAD connections. Fall back
+            # to a streaming GET (status headers only; never read the body).
+            with httpx.stream(
+                "GET", url, headers=headers, timeout=10.0,
+                follow_redirects=True, verify=MODEL_LISTING_SSL_VERIFY,
+            ) as response:
+                status_code = response.status_code
+                raw_content_type = (getattr(response, "headers", {}) or {}).get("content-type")
         content_type = str(raw_content_type) if raw_content_type else None
         # A file signal is the path's format, or a plainly-filey content type.
         is_file = bool(fmt) or _looks_like_file_content_type(content_type)
         if is_file:
             # File addresses must answer with a usable success/HEAD-allowed code.
-            exists = 200 <= response.status_code < 400 or response.status_code in (405, 501)
+            exists = 200 <= status_code < 400 or status_code in (405, 501)
             kind = "file" if exists else "unknown"
         else:
             # A pathless/endpoint URL answers HTTP at all => the service is
@@ -540,11 +552,11 @@ async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
             kind = "endpoint"
         return ValidateSourceOut(
             exists=exists,
-            status=response.status_code,
+            status=status_code,
             format=fmt,
             kind=kind,
             content_type=content_type,
-            error=None if exists else f"HTTP {response.status_code}",
+            error=None if exists else f"HTTP {status_code}",
         )
     except Exception:  # noqa: BLE001 - an unreachable URL is a result, not a crash
         return ValidateSourceOut(
