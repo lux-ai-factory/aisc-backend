@@ -57,6 +57,35 @@ class ValidateSourceTestCase(TestCase):
         # A reachable URL with no file signal is a live **endpoint** (ADR 0019).
         self.assertEqual(body["kind"], "endpoint")
 
+    async def test_pathless_endpoint_answers_401_or_404_are_still_reachable(self):
+        project = await owned_project()
+        for status in (401, 403, 404, 405):
+            with self.subTest(status=status), patch(
+                "aisc_backend.routers.project.httpx.head", return_value=_Response(status)
+            ):
+                res = await client.post(
+                    f"/{project.pid}/sources/validate",
+                    json={"source": "url", "source_config": {"url": "https://api.test/v1"}},
+                )
+            body = res.json()
+            self.assertTrue(body["exists"], body)
+            self.assertEqual(body["status"], status)
+            self.assertEqual(body["kind"], "endpoint")
+            self.assertIsNone(body["format"])
+            self.assertIsNone(body["error"])
+
+    async def test_non_upload_source_without_a_url_reports_missing_url(self):
+        project = await owned_project()
+        res = await client.post(
+            f"/{project.pid}/sources/validate",
+            json={"source": "url", "source_config": {}},
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertFalse(body["exists"])
+        self.assertEqual(body["error"], "Enter a URL")
+        self.assertEqual(body["kind"], "unknown")
+
     async def test_a_file_content_type_is_a_file_signal(self):
         project = await owned_project()
 

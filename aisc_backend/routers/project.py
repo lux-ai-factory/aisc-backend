@@ -509,7 +509,11 @@ async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
     url = source.url_for(data.source_config or {}, context=context)
     fmt = _format_from_url(url) if url else None
     if not url:
-        return ValidateSourceOut(exists=True, status=None, format=None, kind="unknown", error=None)
+        if data.source == "upload":
+            return ValidateSourceOut(exists=True, status=None, format=None, kind="unknown", error=None)
+        return ValidateSourceOut(
+            exists=False, status=None, format=None, kind="unknown", error="Enter a URL",
+        )
 
     token = data.secret or ""
     if not token and data.secret_key:
@@ -521,16 +525,18 @@ async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
         response = httpx.head(
             url, headers=headers, timeout=10.0, follow_redirects=True
         )
-        # Some servers reject HEAD; a reachable URL that answers is "exists".
-        exists = 200 <= response.status_code < 400 or response.status_code in (405, 501)
         raw_content_type = (getattr(response, "headers", {}) or {}).get("content-type")
         content_type = str(raw_content_type) if raw_content_type else None
         # A file signal is the path's format, or a plainly-filey content type.
-        if not exists:
-            kind = "unknown"
-        elif fmt or _looks_like_file_content_type(content_type):
-            kind = "file"
+        is_file = bool(fmt) or _looks_like_file_content_type(content_type)
+        if is_file:
+            # File addresses must answer with a usable success/HEAD-allowed code.
+            exists = 200 <= response.status_code < 400 or response.status_code in (405, 501)
+            kind = "file" if exists else "unknown"
         else:
+            # A pathless/endpoint URL answers HTTP at all => the service is
+            # reachable, even if HEAD gets 401/403/404 (models can still work).
+            exists = True
             kind = "endpoint"
         return ValidateSourceOut(
             exists=exists,
