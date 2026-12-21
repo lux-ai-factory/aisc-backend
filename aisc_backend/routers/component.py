@@ -14,7 +14,7 @@ from aisc_backend.models.common import StorageContainer
 from aisc_backend.repositories import file_repository
 from aisc_backend.repositories.ai_component_repository import AIComponentRepository
 from aisc_backend.repositories.project_config_repository import ProjectConfigRepository
-from aisc_backend.schemas.ai_system import AIComponentInSchema, AIComponentOutSchema
+from aisc_backend.schemas.ai_system import AIComponentInSchema, AIComponentOutSchema, CloneLlmIn
 from aisc_backend.services import component_secrets as secrets
 from aisc_backend.services import components as component_service
 from aisc_backend.services import model_listing
@@ -67,13 +67,15 @@ def storage_container_for(component: AIComponent) -> str:
     return StorageContainer.Models
 
 
-async def _authorized_component(request, component_pid: uuid.UUID) -> AIComponent:
+async def _authorized_component(
+    request, component_pid: uuid.UUID, needed: str = "viewer"
+) -> AIComponent:
     """A component, gated on the project that owns it: a caller who is not a
     member of that project is told nothing (404). Deny-by-default, as everywhere."""
     component = await ai_component_repository.get_with_project(component_pid)
     if not component:
         raise HttpError(404, f"Component {component_pid} not found")
-    await role_or_404(request, component.project)
+    await role_or_404(request, component.project, needed=needed)
     return component
 
 
@@ -151,6 +153,80 @@ async def update_component(request, component_pid: uuid.UUID, data: AIComponentI
         resource_id=str(component_pid),
         metadata={"projectPid": project_pid, "name": component.name})
     return await component_service.component_row(component)
+
+
+@router.post("/{component_pid}/clone-llm", response=AIComponentOutSchema)
+async def clone_llm_component(request, component_pid: uuid.UUID, data: CloneLlmIn):
+    """Copy an assessed/project-level LLM connection into a project-level LLM.
+
+    The assessed AI system and the configurator/test-tool pool stay separate:
+    the new row is system-NULL and copies the connection (including secrets
+    server-side, never exposed/returned) so the assessed link stays intact.
+    """
+    scope = (data.scope or "").strip()
+    if scope not in ("configurator", "test_tool"):
+        raise HttpError(400, "scope must be 'configurator' or 'test_tool'")
+    source = await _authorized_component(request, component_pid, needed="editor")
+    if (
+        source.component_type != AIComponentType.ENDPOINT
+        or source.adapter != "openai"
+        or source.protocol != "openai-chat"
+    ):
+        raise HttpError(
+            400,
+            "only OpenAI-compatible LLM endpoints (adapter 'openai', protocol 'openai-chat') can be cloned",
+        )
+    source_config = dict(source.source_config or {})
+    url = (source.url or str(source_config.get("url") or "")).strip()
+    if not url:
+        raise HttpError(400, "An LLM endpoint needs a URL")
+    name = (data.name or "").strip() or source.name
+    cloned = AIComponent(
+        name=name,
+        description=source.description,
+        component_type=AIComponentType.ENDPOINT,
+        source=source.source or "url",
+        source_config=source_config,
+        json_value=dict(source.json_value or {}),
+        url=url,
+        protocol=source.protocol,
+        adapter=source.adapter,
+        adapter_version=source.adapter_version or "",
+        adapter_config=dict(source.adapter_config or {}),
+        preset=source.preset or "llm",
+        project=source.project,
+        system=None,
+    )
+    saved = await ai_component_repository.save(cloned)
+
+    # Copy the key/secret headers server-side under the new component's own key
+    # names; the values are never logged, returned or exposed.
+    source_key_name = source.secret_key or secrets.component_key_name(source.pid)
+    source_secret = await secrets.get_secret(source.project_id, source_key_name)
+    if source_secret is not None:
+        new_key_name = secrets.component_key_name(saved.pid)
+        await secrets.set_secret(saved.project_id, new_key_name, source_secret)
+        saved.secret_key = new_key_name
+        await saved.asave(update_fields=["secret_key"])
+    for header in await secrets.secret_header_names(source):
+        value = await secrets.get_secret(
+            source.project_id, secrets.component_header_name(source.pid, header)
+        )
+        if value is not None:
+            await secrets.set_secret_header(saved, header, value)
+
+    await sync_to_async(log_action)(
+        request, action="create", resource_type="component",
+        resource_id=str(saved.pid),
+        metadata={
+            "projectPid": str(source.project.pid),
+            "name": saved.name,
+            "component_type": saved.component_type,
+            "scope": scope,
+            "clonedFrom": str(source.pid),
+        },
+    )
+    return await component_service.component_row(saved)
 
 
 @router.delete("/{component_pid}", response={204: None})

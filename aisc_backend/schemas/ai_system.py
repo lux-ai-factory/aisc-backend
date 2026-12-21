@@ -72,6 +72,13 @@ class AIComponentInSchema(Schema):
     scope: str | None = None
 
 
+class CloneLlmIn(Schema):
+    """Copy an existing LLM endpoint into a project-level configurator/test-tool."""
+
+    scope: str
+    name: str | None = None
+
+
 class AISystemDetailOutSchema(ModelSchema):
     # The router returns a plain dict keyed "components" (the rows are built
     # asynchronously with per-component secrets), so this field reads by name —
