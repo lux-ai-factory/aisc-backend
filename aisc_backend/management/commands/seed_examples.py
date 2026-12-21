@@ -22,6 +22,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from aisc_backend.models import (
     AIComponent,
+    AIComponentRole,
     AISystem,
     ProjectConfig,
     ProjectConfigCategory,
@@ -195,19 +196,24 @@ class Command(BaseCommand):
         def ensure(name: str, **fields) -> AIComponent:
             nonlocal created, updated
             component = AIComponent.objects.filter(
-                project=project, system=system, name=name
+                project=project, name=name
             ).first()
             if component is None:
                 created += 1
-                return AIComponent.objects.create(
-                    project=project, system=system, name=name, **fields
+                component = AIComponent.objects.create(
+                    project=project, name=name, **fields
                 )
-            changed = [key for key, value in fields.items() if getattr(component, key) != value]
-            if changed:
-                for key in changed:
-                    setattr(component, key, fields[key])
-                component.save(update_fields=changed)
-                updated += 1
+            else:
+                changed = [key for key, value in fields.items() if getattr(component, key) != value]
+                if changed:
+                    for key in changed:
+                        setattr(component, key, fields[key])
+                    component.save(update_fields=changed)
+                    updated += 1
+            AIComponentRole.objects.get_or_create(
+                component=component, role="assessed",
+                defaults={"name": "assessed", "description": ""},
+            )
             return component
 
         ensure(

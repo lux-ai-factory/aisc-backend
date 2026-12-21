@@ -19,7 +19,8 @@ class Project(Base):
     status = models.CharField(max_length=255, choices=ProjectStatus.choices)
 
     def get_components(self) -> list[AIComponent]:
-        return list(self.aisystem.components.all())
+        # ALL project components (roles are serialized on each row; ADR 0024).
+        return list(self.components.all())
 
     def get_evaluations(self) -> list[Evaluation]:
         return list(self.evaluations.all())

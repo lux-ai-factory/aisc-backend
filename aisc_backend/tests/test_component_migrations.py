@@ -14,7 +14,7 @@ from django.test import TransactionTestCase
 
 BASE_LLM = ("aisc_backend", "0042_alter_runbinding_evaluation_plugin_and_more")
 WITH_ENDPOINTS = ("aisc_backend", "0043_component_endpoint_model")
-HEAD = ("aisc_backend", "0046_clear_removed_adapter_ids")
+HEAD = ("aisc_backend", "0053_component_roles")
 
 
 class _MigrationTestCase(TransactionTestCase):
@@ -121,3 +121,35 @@ class ConnectionConversionMigrationTest(_MigrationTestCase):
         self.assertNotIn("aisc_backend_connection", tables)
         self.assertNotIn("aisc_backend_helper", tables)
         self.assertNotIn("aisc_backend_runbinding", tables)
+
+
+class ComponentRolesMigrationTest(_MigrationTestCase):
+    migrate_from = ("aisc_backend", "0052_system_version_revision")
+
+    def test_system_attachment_backfills_component_roles(self):
+        Project = self.old_apps.get_model("aisc_backend", "Project")
+        AISystem = self.old_apps.get_model("aisc_backend", "AISystem")
+        AIComponent = self.old_apps.get_model("aisc_backend", "AIComponent")
+
+        project = Project.objects.create(name="p", description="", status="Ready")
+        system = AISystem.objects.create(project=project, name="sys", description="")
+        assessed = AIComponent.objects.create(
+            project=project, system=system, name="model", description="",
+            data="", component_type="model",
+        )
+        tool = AIComponent.objects.create(
+            project=project, system=None, name="judge", description="",
+            data="", component_type="endpoint", protocol="openai-chat",
+            adapter="openai", url="https://models.example/v1",
+        )
+
+        new_apps = self._migrate_to(HEAD)
+        Role = new_apps.get_model("aisc_backend", "AIComponentRole")
+        roles = {
+            row.component_id: row.role
+            for row in Role.objects.filter(component_id__in=[assessed.pk, tool.pk])
+        }
+        self.assertEqual(roles, {assessed.pk: "assessed", tool.pk: "tool"})
+        # the system FK is gone after the role table replaces it
+        new_component = new_apps.get_model("aisc_backend", "AIComponent")
+        self.assertNotIn("system", {f.name for f in new_component._meta.fields})

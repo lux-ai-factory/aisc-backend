@@ -100,7 +100,7 @@ class MockTargetsSmokeTest(TestCase):
 
     async def _component(self, project: Project, name: str, **fields) -> AIComponent:
         return await AIComponent.objects.acreate(
-            project=project, system=None, name=name, description="",
+            project=project, name=name, description="",
             component_type=AIComponentType.ENDPOINT, data="", **fields,
         )
 

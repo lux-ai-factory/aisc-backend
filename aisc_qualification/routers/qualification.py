@@ -364,7 +364,7 @@ async def link_qualification_card_component(
     component_key: str,
     data: CardComponentLinkIn,
 ):
-    """Link one card component row to an assessed (system-attached) component.
+    """Link one card component row to an assessed-role component (ADR 0024).
 
     Refreshes the link snapshot/digest so a later engine edit is flagged as changed.
     """
@@ -379,7 +379,7 @@ async def link_qualification_card_component(
     except (ValueError, TypeError):
         raise HttpError(404, "no such component")
     component = await (
-        AIComponent.objects.select_related("project", "system")
+        AIComponent.objects.select_related("project")
         .filter(pid=component_pid)
         .afirst()
     )

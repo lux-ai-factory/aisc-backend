@@ -8,7 +8,7 @@ allowed-hosts door as a component test — read before the call, never after.
 """
 from django.test import TestCase, override_settings
 
-from aisc_backend.models.ai_system import AIComponent, AIComponentType
+from aisc_backend.models.ai_system import AIComponent, AIComponentRole, AIComponentType
 from aisc_backend.models.connection import AllowedHost
 from aisc_backend.models.project import Project
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
@@ -25,12 +25,15 @@ async def _project(name="assistant", role=MembershipRole.Owner):
 
 
 async def _model_endpoint(project, name, url, *, model="", key=None):
-    """A project-level OpenAI-compatible endpoint component (ADR 0009)."""
+    """An OpenAI-compatible endpoint component with the ``tool`` role (ADR 0024)."""
     component = await AIComponent.objects.acreate(
-        project=project, system=None, name=name, description="",
+        project=project, name=name, description="",
         component_type=AIComponentType.ENDPOINT, url=url,
         protocol="openai-chat", adapter="openai",
         adapter_config=({"model": model} if model else {}),
+    )
+    await AIComponentRole.objects.acreate(
+        component=component, role="tool", name="tool", description="",
     )
     if key is not None:
         key_name = component_secrets.component_key_name(component.pid)

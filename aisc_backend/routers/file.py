@@ -17,12 +17,12 @@ async def _authorize_component_file(request, file_name: str, component_type: str
     `data` is this file name; only that project's members may read it."""
     component = (
         await AIComponent.objects.filter(data=file_name, component_type=component_type)
-        .select_related("system__project")
+        .select_related("project")
         .afirst()
     )
     if component is None:
         raise HttpError(404, f"File {file_name} not found")
-    await role_or_404(request, component.system.project)
+    await role_or_404(request, component.project)
 
 
 @router.get("/dataset/{file_name}")

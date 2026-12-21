@@ -16,7 +16,7 @@ class ProjectAdmin(admin.ModelAdmin):
 
 @admin.register(AIComponent)
 class AIComponentAdmin(admin.ModelAdmin):
-    list_display = ["name", "component_type", "system", "evaluation_count"]
+    list_display = ["name", "component_type", "evaluation_count"]
 
     def evaluation_count(self, obj):
         return len(obj.evaluations.all())

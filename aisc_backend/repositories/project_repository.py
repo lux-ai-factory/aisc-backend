@@ -37,9 +37,9 @@ class ProjectRepository(BaseRepository[Project]):
         project = await (
             Project.objects
             .prefetch_related(
-                "aisystem",
-                "aisystem__components",
-                "aisystem__components__source_dataset",
+                "components",
+                "components__role_rows",
+                "components__source_dataset",
                 "enabled_plugins",
                 "configs",
 

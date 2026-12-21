@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 from django.test import TestCase
 from ninja.testing import TestAsyncClient
 
-from aisc_backend.models.ai_system import AIComponent, AIComponentType
+from aisc_backend.models.ai_system import AIComponent, AIComponentRole, AIComponentType
 from aisc_backend.models.project import Project, ProjectStatus
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_evaluation.models import Evaluation, EvaluationInput
@@ -25,10 +25,10 @@ from aisc_plugins.models import Plugin, PluginConfig
 client = TestAsyncClient(router)
 
 
-def _slot(name, accepts, *, adapter=None, adapter_required=False):
+def _slot(name, accepts, *, adapter=None, adapter_required=False, roles=()):
     return InputDefinition(
         name=name, label=name.title(), input_type=InputType.LLM, accepts=accepts,
-        adapter=adapter, adapter_required=adapter_required,
+        roles=list(roles), adapter=adapter, adapter_required=adapter_required,
     )
 
 
@@ -40,11 +40,18 @@ class EvaluationCreateAdapterTestCase(TestCase):
         )
 
     async def _plugin(self):
-        plugin = await Plugin.objects.acreate(
-            name="DemoPlugin", display_name="Demo", package_name="demo-pkg",
-            version="0.1.0", project=self.project,
-        )
-        config = await PluginConfig.objects.acreate(plugin=plugin, config={})
+        plugin = await Plugin.objects.filter(
+            name="DemoPlugin", package_name="demo-pkg", version="0.1.0",
+            project=self.project,
+        ).afirst()
+        if plugin is None:
+            plugin = await Plugin.objects.acreate(
+                name="DemoPlugin", display_name="Demo", package_name="demo-pkg",
+                version="0.1.0", project=self.project,
+            )
+        config = await PluginConfig.objects.filter(plugin=plugin).afirst()
+        if config is None:
+            config = await PluginConfig.objects.acreate(plugin=plugin, config={})
         plugin.current_config = config
         await plugin.asave()
         return plugin
@@ -134,6 +141,25 @@ class EvaluationCreateAdapterTestCase(TestCase):
         )
         self.assertEqual(400, response.status_code, response.text)
         self.assertFalse(await EvaluationInput.objects.aexists())
+
+    async def test_a_component_missing_a_required_role_is_refused(self):
+        component = await self._component(
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+            adapter="openai", url="https://models.example/v1",
+        )
+        slot = _slot("target", ["openai-chat"], roles=["tool", "judge"])
+        response = await self._create(component, slot=slot)
+        self.assertEqual(400, response.status_code, response.text)
+        self.assertIn("required role", response.text)
+        self.assertFalse(await EvaluationInput.objects.aexists())
+
+        for role in ("tool", "judge"):
+            await AIComponentRole.objects.acreate(
+                component=component, role=role, name=role, description="",
+            )
+        response = await self._create(component, slot=slot)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertTrue(await EvaluationInput.objects.aexists())
 
     async def test_a_component_from_another_project_is_not_found(self):
         other = await Project.objects.acreate(name="other", status=ProjectStatus.Ready)

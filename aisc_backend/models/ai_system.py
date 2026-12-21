@@ -37,13 +37,33 @@ class AISystem(Base):
         "Project", related_name="aisystem", on_delete=models.CASCADE
     )
 
-    def get_components(self) -> list["AIComponent"]:
-        # Use the prefetched cache when available (async-safe); otherwise this
-        # must be called outside an async context or after prefetching.
-        return list(self.components.all())
-
     def __str__(self):
         return f"{self.name}"
+
+
+class AIComponentRole(Base):
+    """One role slug a component carries (ADR 0024).
+
+    Roles are multi-valued and orthogonal to ``component_type`` (source + facet):
+    e.g. ``assessed``, ``tool``, ``judge``, ``generator``, or a custom slug.
+    """
+
+    component = models.ForeignKey(
+        "AIComponent", related_name="role_rows", on_delete=models.CASCADE
+    )
+    role = models.CharField(max_length=64)
+
+    class Meta:
+        app_label = "aisc_backend"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("component", "role"), name="ai_component_role_component_role_uniq",
+            ),
+        ]
+        indexes = [models.Index(fields=["role"], name="aisc_comp_role_idx")]
+
+    def __str__(self):  # pragma: no cover - debug helper
+        return f"{self.component_id}:{self.role}"
 
 
 class AIComponent(HasData):
@@ -56,16 +76,13 @@ class AIComponent(HasData):
     adapter id/version and that adapter's config as JSON, with its key in the
     project's secret store (``secret_key`` names it, never its value).
 
-    A component belongs to a project, and optionally to the project's ``AISystem``
-    (a project-level endpoint — a judge, the AI assistant's model — has no system).
+    Components belong to a project and carry multi-valued roles (ADR 0024): e.g.
+    ``assessed`` (part of the project's assessed AI system), ``tool`` (platform
+    tooling such as configurator/test-tool/judge/generator LLMs), plus custom roles.
     """
 
     project = models.ForeignKey(
         "Project", related_name="components", on_delete=models.CASCADE
-    )
-    system = models.ForeignKey(
-        "AISystem", related_name="components", on_delete=models.CASCADE,
-        null=True, blank=True,
     )
     component_type = models.CharField(
         max_length=50, choices=AIComponentType.choices, default=AIComponentType.MODEL
@@ -111,12 +128,12 @@ class AIComponent(HasData):
     def source_dataset_pid(self):
         return self.source_dataset.pid if self.source_dataset_id else None
 
-    def save(self, *args, **kwargs):
-        # A component's project is its system's project; a project-level
-        # component sets `project` directly (ADR 0009).
-        if self.project_id is None and self.system_id is not None:
-            self.project_id = self.system.project_id
-        super().save(*args, **kwargs)
+    @property
+    def roles(self) -> list[str]:
+        """Role slugs from the role rows (prefetch ``role_rows`` in async paths)."""
+        if self.pk is None:
+            return []
+        return sorted({row.role for row in self.role_rows.all() if row.role})
 
     def __str__(self):
         return f"{self.name}"

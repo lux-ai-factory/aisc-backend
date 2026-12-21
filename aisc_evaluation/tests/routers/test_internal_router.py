@@ -116,7 +116,7 @@ class InternalEvaluationInputsTestCase(TestCase):
         self.system = AISystem.objects.create(project=self.project, name="sys", description="")
         self.endpoint = AIComponent.objects.create(
             name="llm", description="", data="",
-            component_type=AIComponentType.ENDPOINT, system=self.system,
+            component_type=AIComponentType.ENDPOINT, project=self.project,
             url="http://example.com/v1", protocol="openai-chat",
             adapter="openai", adapter_config={"model": "gpt-4o"},
             secret_key="k",
@@ -172,7 +172,7 @@ class InternalEvaluationInputsTestCase(TestCase):
     async def test_a_reference_model_surfaces_format_and_json_value(self):
         model = await AIComponent.objects.acreate(
             name="onnx", description="", data="",
-            component_type=AIComponentType.MODEL, system=self.system,
+            component_type=AIComponentType.MODEL, project=self.project,
             format="hf", json_value={"repo_id": "acme/onnx", "filename": "m.onnx"},
         )
         await EvaluationInput.objects.acreate(

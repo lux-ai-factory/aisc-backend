@@ -11,7 +11,7 @@ from unittest.mock import patch
 from django.test import TestCase
 from ninja.testing import TestAsyncClient
 
-from aisc_backend.models.ai_system import AIComponent, AISystem
+from aisc_backend.models.ai_system import AIComponent, AIComponentRole, AISystem
 from aisc_backend.models.project import Project
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_qualification.models import Qualification
@@ -188,11 +188,14 @@ class CardComponentLinkTest(TestCase):
 
     async def _engine(self, project, name="Risk model", data="risk.pkl", file_size=100,
                       component_type="model"):
-        system = await AISystem.objects.acreate(project=project)
-        return await AIComponent.objects.acreate(
-            system=system, name=name, component_type=component_type,
+        component = await AIComponent.objects.acreate(
+            project=project, name=name, component_type=component_type,
             data=data, file_size=file_size,
         )
+        await AIComponentRole.objects.acreate(
+            component=component, role="assessed", name="assessed", description="",
+        )
+        return component
 
     async def _save(self, project, components):
         resp = await qual_client.post(
@@ -283,9 +286,12 @@ class CardComponentLinkTest(TestCase):
         engine = await self._engine(project, name="Mine")
         foreign = await self._engine(other, name="Theirs")
         project_level = await AIComponent.objects.acreate(
-            system=None, project=project, name="Project endpoint",
+            project=project, name="Project endpoint",
             component_type="endpoint", protocol="openai-chat", adapter="openai",
             url="https://x.example",
+        )
+        await AIComponentRole.objects.acreate(
+            component=project_level, role="tool", name="tool", description="",
         )
         saved = await self._save(project, [{"key": "c1", "name": "Card model"}])
 

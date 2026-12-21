@@ -56,11 +56,8 @@ async def _objective(objective_id):
 
 
 async def _component(project):
-    system, _ = await AISystem.objects.aget_or_create(
-        project=project, defaults={"name": "assessed system", "description": ""}
-    )
     return await AIComponent.objects.acreate(
-        system=system, name="the model", description="", data="s3://model",
+        project=project, name="the model", description="", data="s3://model",
         component_type="model",
     )
 

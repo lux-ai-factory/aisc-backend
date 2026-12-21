@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from django.test import TestCase
 from ninja.testing import TestAsyncClient
 
-from aisc_backend.models.ai_system import AIComponent, AIComponentType
+from aisc_backend.models.ai_system import AIComponent, AIComponentRole, AIComponentType
 from aisc_backend.models.project import Project, ProjectStatus
 from aisc_plugin_interface.models.evaluation_input import InputDefinition, InputType
 from aisc_plugins.models import Plugin
@@ -21,11 +21,19 @@ from aisc_plugins.routers.plugin import router
 client = TestAsyncClient(router)
 
 
-def _slot(name, accepts, *, adapter=None, adapter_required=False, role="subject"):
+def _slot(name, accepts, *, adapter=None, adapter_required=False, roles=("assessed",)):
     return InputDefinition(
         name=name, label=name.title(), input_type=InputType.LLM, required=True,
-        accepts=accepts, role=role, adapter=adapter, adapter_required=adapter_required,
+        accepts=accepts, roles=list(roles), adapter=adapter, adapter_required=adapter_required,
     )
+
+
+async def _with_roles(component, *roles):
+    for role in roles:
+        await AIComponentRole.objects.acreate(
+            component=component, role=role, name=role, description="",
+        )
+    return component
 
 
 class SlotCandidatesTestCase(TestCase):
@@ -45,15 +53,17 @@ class SlotCandidatesTestCase(TestCase):
 
     async def test_llm_slot_lists_only_openai_chat_endpoints(self):
         import unittest.mock as mock
-        await AIComponent.objects.acreate(
+        judge = await AIComponent.objects.acreate(
             project=self.project, name="judge", description="", data="",
             component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
             adapter="openai",
         )
-        await AIComponent.objects.acreate(
+        await _with_roles(judge, "assessed")
+        agent = await AIComponent.objects.acreate(
             project=self.project, name="agent", description="", data="",
             component_type=AIComponentType.ENDPOINT, protocol="agent", adapter="a2a",
         )
+        await _with_roles(agent, "assessed")
         await AIComponent.objects.acreate(
             project=self.project, name="dataset", description="", data="d.csv",
             component_type=AIComponentType.DATASET, format="csv",
@@ -94,7 +104,7 @@ class SlotCandidatesTestCase(TestCase):
         )
         with mock.patch(
             "aisc_plugins.routers.plugin.plugin_loader",
-            **self._loader([_slot("data", ["records"], role="input")]),
+            **self._loader([_slot("data", ["records"], roles=())]),
         ):
             res = await client.get(f"/{self.plugin.pid}/slots/data/candidates")
         self.assertEqual(200, res.status_code, res.text)
@@ -110,7 +120,7 @@ class SlotCandidatesTestCase(TestCase):
         )
         with mock.patch(
             "aisc_plugins.routers.plugin.plugin_loader",
-            **self._loader([_slot("shape", ["json"], role="input")]),
+            **self._loader([_slot("shape", ["json"], roles=())]),
         ):
             res = await client.get(f"/{self.plugin.pid}/slots/shape/candidates")
         self.assertEqual(200, res.status_code, res.text)
@@ -129,6 +139,52 @@ class SlotCandidatesTestCase(TestCase):
         body = res.json()
         self.assertTrue(body["adapter_required"])
         self.assertEqual(body["adapter"], "openai")
+
+    async def test_slot_roles_filter_candidates_and_empty_roles_match_any(self):
+        import unittest.mock as mock
+        assessed = await AIComponent.objects.acreate(
+            project=self.project, name="assessed", description="", data="",
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+            adapter="openai",
+        )
+        await _with_roles(assessed, "assessed")
+        tool = await AIComponent.objects.acreate(
+            project=self.project, name="tool", description="", data="",
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+            adapter="openai",
+        )
+        await _with_roles(tool, "tool", "judge")
+
+        with mock.patch(
+            "aisc_plugins.routers.plugin.plugin_loader",
+            **self._loader([_slot("target", ["openai-chat"], roles=("assessed",))]),
+        ):
+            res = await client.get(f"/{self.plugin.pid}/slots/target/candidates")
+        self.assertEqual(200, res.status_code, res.text)
+        body = res.json()
+        self.assertEqual(body["roles"], ["assessed"])
+        self.assertEqual([c["name"] for c in body["candidates"]], ["assessed"])
+        self.assertEqual(body["candidates"][0]["roles"], ["assessed"])
+
+        with mock.patch(
+            "aisc_plugins.routers.plugin.plugin_loader",
+            **self._loader([_slot("judge", ["openai-chat"], roles=("tool", "judge"))]),
+        ):
+            res = await client.get(f"/{self.plugin.pid}/slots/judge/candidates")
+        self.assertEqual(200, res.status_code, res.text)
+        self.assertEqual([c["name"] for c in res.json()["candidates"]], ["tool"])
+
+        # empty slot roles require no component roles (any compatible component)
+        with mock.patch(
+            "aisc_plugins.routers.plugin.plugin_loader",
+            **self._loader([_slot("any", ["openai-chat"], roles=())]),
+        ):
+            res = await client.get(f"/{self.plugin.pid}/slots/any/candidates")
+        self.assertEqual(200, res.status_code, res.text)
+        self.assertEqual(
+            sorted(c["name"] for c in res.json()["candidates"]),
+            ["assessed", "tool"],
+        )
 
     async def test_unknown_slot_404(self):
         import unittest.mock as mock

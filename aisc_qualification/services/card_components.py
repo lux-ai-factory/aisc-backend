@@ -7,9 +7,9 @@ flag a component that changed in the engine since, and say which card component
 has no engine counterpart ("not in the engine"). A card component keeps a stable
 key from one version to the next.
 
-The engine's components here are the project's `AIComponent` rows (datasets,
-models, llm, datashape, resource) — the same ones offered as connection
-targets — so the link is made by name, or by pid when the card names one.
+The engine's components here are the project's `AIComponent` rows carrying the
+``assessed`` role (ADR 0024) — the assessed AI-system targets — so the link is
+made by name, or by pid when the card names one.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import hashlib
 import json
 
 from aisc_backend.models.ai_system import AIComponent
+from aisc_backend.services import component_roles
 from aisc_qualification.models import CardComponentLink, Qualification
 from aisc_backend.models.project import Project
 
@@ -104,8 +105,8 @@ async def _engine_components(project: Project) -> list[AIComponent]:
     return [
         c
         async for c in AIComponent.objects.filter(
-            system__project=project
-        ).order_by("name")
+            project=project, role_rows__role=component_roles.ROLE_ASSESSED
+        ).distinct().order_by("name")
     ]
 
 
@@ -161,10 +162,10 @@ async def bind(
     component_key: str,
     component: AIComponent,
 ) -> dict:
-    """Link one card component row to an assessed (system-attached) engine component.
+    """Link one card component row to an assessed-role engine component.
 
     Raises LookupError when the card row does not exist and ValueError when the
-    component is foreign/project-level, so the router can answer 404/422.
+    component is foreign/not assessed, so the router can answer 404/422.
     """
     link_row = await CardComponentLink.objects.filter(
         qualification=qualification, component_key=component_key
@@ -173,12 +174,10 @@ async def bind(
         raise LookupError("no such card component")
     if component.project_id != project.pk:
         raise ValueError("component does not belong to this project")
-    if (
-        component.system_id is None
-        or component.system is None
-        or component.system.project_id != project.pk
+    if not component_roles.roles_fit(
+        await component_roles.roles_of(component), [component_roles.ROLE_ASSESSED]
     ):
-        raise ValueError("only system-attached (assessed) components can be linked")
+        raise ValueError("only assessed components can be linked")
     snapshot = snapshot_of(component)
     link_row.engine_component = component
     link_row.snapshot = snapshot
@@ -195,7 +194,7 @@ async def read(project: Project, qualification: Qualification) -> list[dict]:
         async for link_row in CardComponentLink.objects.filter(
             qualification=qualification
         )
-        .select_related("engine_component", "engine_component__system")
+        .select_related("engine_component")
         .order_by("name", "component_key")
     ]
     current = {str(c.pid): digest_of(snapshot_of(c)) for c in await _engine_components(project)}
@@ -204,11 +203,7 @@ async def read(project: Project, qualification: Qualification) -> list[dict]:
         engine_component = link_row.engine_component
         engine_pid = str(engine_component.pid) if engine_component is not None else ""
         now = current.get(engine_pid) if engine_pid else None
-        in_engine = (
-            engine_component is not None
-            and engine_component.system is not None
-            and engine_component.system.project_id == project.pk
-        )
+        in_engine = engine_component is not None and engine_pid in current
         out.append({
             "component_key": link_row.component_key,
             "name": link_row.name,

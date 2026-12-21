@@ -266,6 +266,40 @@ class ResolveInputAdapterTestCase(SimpleTestCase):
         )
         self.assertEqual(adapter, "openai")
 
+    def test_required_roles_must_all_be_present(self):
+        slot = InputDefinition(
+            name="s", label="S", input_type=InputType.LLM,
+            accepts=["openai-chat"], roles=["tool", "judge"],
+        )
+        component = _component(
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+        )
+        with self.assertRaises(ValueError) as ctx:
+            component_service.resolve_input_adapter(
+                slot, component, None, None, list(BUILTIN_ADAPTERS),
+                component_roles_list=["tool"],
+            )
+        self.assertIn("judge", str(ctx.exception))
+        adapter, _, _ = component_service.resolve_input_adapter(
+            slot, component, None, None, list(BUILTIN_ADAPTERS),
+            component_roles_list=["tool", "judge"],
+        )
+        self.assertEqual(adapter, "openai")
+
+    def test_a_slot_with_no_required_roles_accepts_any_compatible_component(self):
+        slot = InputDefinition(
+            name="s", label="S", input_type=InputType.LLM,
+            accepts=["openai-chat"], roles=[],
+        )
+        component = _component(
+            component_type=AIComponentType.ENDPOINT, protocol="openai-chat",
+        )
+        adapter, _, _ = component_service.resolve_input_adapter(
+            slot, component, None, None, list(BUILTIN_ADAPTERS),
+            component_roles_list=[],
+        )
+        self.assertEqual(adapter, "openai")
+
     def test_an_unfitting_request_is_refused(self):
         component = _component(
             component_type=AIComponentType.ENDPOINT, protocol="openai-chat",

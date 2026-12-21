@@ -21,11 +21,8 @@ class AISystemRepository(BaseRepository[AISystem]):
         return system
 
     async def get_with_components(self, project) -> AISystem | None:
-        return await (
-            AISystem.objects.filter(project=project)
-            .prefetch_related("components", "components__source_dataset")
-            .afirst()
-        )
+        # Legacy method name: components are queried by their `assessed` role now.
+        return await AISystem.objects.filter(project=project).afirst()
 
 
 class AIComponentRepository(BaseRepository[AIComponent]):
@@ -44,14 +41,15 @@ class AIComponentRepository(BaseRepository[AIComponent]):
         )
 
     async def get_with_system_project(self, component_pid: uuid.UUID) -> AIComponent | None:
+        # Legacy method name kept for callers; components belong to a project.
         return await (
-            AIComponent.objects.select_related("system__project")
+            AIComponent.objects.select_related("project")
             .filter(pid=component_pid)
             .afirst()
         )
 
     async def get_with_project(self, component_pid: uuid.UUID) -> AIComponent | None:
-        """A component with its project (a project-level component has no system)."""
+        """A component with its project."""
         return await (
             AIComponent.objects.select_related("project", "source_dataset")
             .filter(pid=component_pid)

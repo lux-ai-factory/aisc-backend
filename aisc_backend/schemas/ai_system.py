@@ -23,6 +23,8 @@ class AIComponentOutSchema(ModelSchema):
     secret_headers: list[str] = Field(default=[])
     #: The auto-picked data adapter for a file component (its `format` → adapter).
     data_adapter: str = ""
+    #: Component role slugs (ADR 0024): assessed, tool, judge/generator/custom.
+    roles: list[str] = Field(default=[])
 
     class Meta:
         model = AIComponent
@@ -67,16 +69,9 @@ class AIComponentInSchema(Schema):
     #: Or reference an existing project secret by key instead of storing one.
     secret_key: str | None = None
     secret_headers: dict[str, str] | None = None
-    #: Creation scope: ``assessed`` (default, attached to the project's AISystem),
-    #: ``configurator`` or ``test_tool`` (project-level LLM endpoint, system NULL).
-    scope: str | None = None
-
-
-class CloneLlmIn(Schema):
-    """Copy an existing LLM endpoint into a project-level configurator/test-tool."""
-
-    scope: str
-    name: str | None = None
+    #: Component role slugs (ADR 0024). On create omitted defaults to ["assessed"];
+    #: on PATCH provided replaces the role set (empty list clears all roles).
+    roles: list[str] | None = None
 
 
 class AISystemDetailOutSchema(ModelSchema):

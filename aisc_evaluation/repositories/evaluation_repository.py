@@ -24,6 +24,7 @@ def build_evaluation_queryset(include: str = "", include_all: bool = False):
         evaluation_queryset = evaluation_queryset.prefetch_related("evaluation_plugins__evaluation_inputs")
         evaluation_queryset = evaluation_queryset.prefetch_related("evaluation_plugins__evaluation_inputs__component")
         evaluation_queryset = evaluation_queryset.prefetch_related("evaluation_plugins__evaluation_inputs__component__source_dataset")
+        evaluation_queryset = evaluation_queryset.prefetch_related("evaluation_plugins__evaluation_inputs__component__role_rows")
         evaluation_queryset = evaluation_queryset.prefetch_related("evaluation_plugins__artifacts")
 
     return evaluation_queryset
@@ -80,7 +81,7 @@ class EvaluationRepository(BaseRepository[Evaluation]):
             Evaluation.objects
             .prefetch_related("evaluation_plugins")
             .prefetch_related("evaluation_plugins__evaluation_inputs__component__project")
-            .prefetch_related("evaluation_plugins__evaluation_inputs__component__system__project")
+            .prefetch_related("evaluation_plugins__evaluation_inputs__component__role_rows")
             .aget(pid=evaluation_pid)
         )
 

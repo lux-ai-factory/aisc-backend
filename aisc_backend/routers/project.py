@@ -36,6 +36,7 @@ from aisc_backend.models import AIComponent, AIComponentSource, AIComponentType,
 from aisc_backend.models.common import StorageContainer
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_backend.repositories.ai_component_repository import AISystemRepository, AIComponentRepository
+from aisc_backend.services import component_roles
 from aisc_backend.services import component_secrets as component_secrets
 from aisc_backend.services import components as component_service
 from aisc_backend.services import model_listing
@@ -407,17 +408,17 @@ async def _store_component_secret(component: AIComponent, data: AIComponentInSch
 async def get_project_aisystem(request, pid: uuid.UUID):
     project = await project_repository.get(pid, True)
     await role_or_404(request, project)
-    system = await ai_system_repository.get_with_components(project)
-    if system is None:
-        await ai_system_repository.get_or_create_for_project(project)
-        system = await ai_system_repository.get_with_components(project)
+    system = await ai_system_repository.get_or_create_for_project(project)
+    components = await component_roles.components_with_role(
+        project, component_roles.ROLE_ASSESSED
+    )
     return {
         "pid": system.pid,
         "name": system.name,
         "description": system.description,
         "components": [
             await component_service.component_row(component)
-            for component in system.get_components()
+            for component in components
         ],
     }
 
@@ -565,23 +566,18 @@ async def validate_source(request, pid: uuid.UUID, data: ValidateSourceIn):
         )
 
 
-_COMPONENT_SCOPES = ("assessed", "configurator", "test_tool")
-
-
 @router.post("/{pid}/components", response=AIComponentOutSchema)
 async def create_project_component(request, pid: uuid.UUID, data: AIComponentInSchema):
     if not data.name or not data.name.strip():
         raise HttpError(400, "Component name is required")
-    scope = (data.scope or "").strip() or "assessed"
-    if scope not in _COMPONENT_SCOPES:
-        raise HttpError(400, "scope must be 'assessed', 'configurator' or 'test_tool'")
+    try:
+        roles = component_roles.normalize_roles(
+            ["assessed"] if data.roles is None else data.roles
+        )
+    except ValueError as exc:
+        raise HttpError(400, str(exc)) from exc
     project = await project_repository.get(pid)
     await role_or_404(request, project)
-    system = (
-        await ai_system_repository.get_or_create_for_project(project)
-        if scope == "assessed"
-        else None
-    )
 
     source_dataset = None
     json_value = data.json_value or {}
@@ -610,7 +606,6 @@ async def create_project_component(request, pid: uuid.UUID, data: AIComponentInS
         source_config=data.source_config or {},
         source_dataset=source_dataset,
         json_value=json_value,
-        system=system,
         project=project,
         storage_container=(
             StorageContainer.Datasets
@@ -621,28 +616,21 @@ async def create_project_component(request, pid: uuid.UUID, data: AIComponentInS
     _apply_endpoint_payload(component, data)
     if data.format is not None:
         component.format = data.format
-    if scope in ("configurator", "test_tool"):
-        if (
-            component.component_type != AIComponentType.ENDPOINT
-            or component.adapter != "openai"
-            or component.protocol != "openai-chat"
-        ):
-            raise HttpError(
-                400,
-                "configurator and test_tool scopes only accept OpenAI-compatible LLM "
-                "endpoints (adapter 'openai', protocol 'openai-chat')",
-            )
-        if not (component.url or "").strip():
-            raise HttpError(400, "an LLM endpoint needs a URL")
+    try:
+        component_roles.validate_tool_role(component, roles)
+    except ValueError as exc:
+        raise HttpError(400, str(exc)) from exc
+    if component_roles.ROLE_TOOL in roles:
         component.preset = component.preset or "llm"
     saved = await ai_component_repository.save(component)
+    await component_roles.set_roles(saved, roles)
     await _store_component_secret(saved, data)
     await sync_to_async(log_action)(
         request, action="create", resource_type="component",
         resource_id=str(getattr(saved, "pid", "")),
         metadata={"projectPid": str(pid), "name": getattr(saved, "name", None),
                   "component_type": getattr(saved, "component_type", None),
-                  "scope": scope})
+                  "roles": roles})
     return await component_service.component_row(saved)
 
 
@@ -766,17 +754,17 @@ async def create_project_model(request, pid: uuid.UUID, data: AIComponentInSchem
 
 @router.get("/{pid}/endpoints", response=list[AIComponentOutSchema])
 async def list_project_endpoints(request, pid: uuid.UUID):
-    """The project-level endpoints (judges, the AI assistant's model): components
-    not attached to the assessed system (ADR 0009)."""
+    """Endpoint components carrying the ``tool`` role (configurator/assistant,
+    test tools, judges/generators; ADR 0024)."""
     project = await project_repository.get(pid, True)
     await role_or_404(request, project)
     rows = [
         component
         async for component in AIComponent.objects.filter(
             project=project,
-            system__isnull=True,
+            role_rows__role=component_roles.ROLE_TOOL,
             component_type=AIComponentType.ENDPOINT,
-        ).order_by("name")
+        ).distinct().order_by("name")
     ]
     return [await component_service.component_row(component) for component in rows]
 

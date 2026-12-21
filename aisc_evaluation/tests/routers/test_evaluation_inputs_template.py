@@ -16,12 +16,11 @@ class EvaluationInputsTemplateTestCase(TestCase):
         await ProjectMember.objects.acreate(
             project=project, subject="development", role=MembershipRole.Owner
         )
-        system = await AISystem.objects.acreate(project=project)
         dataset = await AIComponent.objects.acreate(
             name="Dataset A",
             description="",
             component_type=AIComponentType.DATASET,
-            system=system,
+            project=project,
         )
         plugin = await Plugin.objects.acreate(
             name="DemoPlugin",

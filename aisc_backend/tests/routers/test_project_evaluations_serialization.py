@@ -21,21 +21,19 @@ class ProjectEvaluationsSerializationTestCase(TestCase):
         await ProjectMember.objects.acreate(
             project=project, subject="development", role=MembershipRole.Owner
         )
-        system = await AISystem.objects.acreate(project=project)
-
         source = await AIComponent.objects.acreate(
             name="Source Dataset",
             description="",
             data="s3://bucket/source.parquet",
             component_type=AIComponentType.DATASET,
-            system=system,
+            project=project,
         )
         datashape = await AIComponent.objects.acreate(
             name="Derived Shape",
             description="",
             data="",
             component_type=AIComponentType.DATASHAPE,
-            system=system,
+            project=project,
             source_dataset=source,
         )
 

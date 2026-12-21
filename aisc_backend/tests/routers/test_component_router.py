@@ -5,7 +5,7 @@ from django.test import TestCase
 from ninja.testing import TestAsyncClient
 
 from aisc_backend.models import AIComponent, AIComponentType, ProjectConfig, ProjectConfigCategory
-from aisc_backend.models.ai_system import AISystem
+from aisc_backend.models.ai_system import AIComponentRole, AISystem
 from aisc_backend.models.project import Project, ProjectStatus
 from aisc_backend.models.project_member import MembershipRole, ProjectMember
 from aisc_backend.routers.component import router
@@ -53,9 +53,13 @@ class ComponentRouterTestCase(TestCase):
     async def _component(self, component_type, **kw):
         defaults = dict(name=component_type, description="", data="")
         defaults.update(kw)
-        return await AIComponent.objects.acreate(
-            component_type=component_type, system=self.system, **defaults
+        component = await AIComponent.objects.acreate(
+            component_type=component_type, project=self.project, **defaults
         )
+        await AIComponentRole.objects.acreate(
+            component=component, role="assessed", name="assessed", description="",
+        )
+        return component
 
     async def test_get_component_roundtrip(self):
         comp = await self._component(AIComponentType.DATASET)
@@ -241,145 +245,37 @@ class ComponentRouterTestCase(TestCase):
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(res.json()["models"], ["gpt-4o"])
 
-    async def test_clone_assessed_llm_copies_fields_and_secrets(self):
-        source = await self._component(
-            AIComponentType.ENDPOINT,
-            name="Gemma model",
-            url="https://litellm.example/v1",
-            protocol="openai-chat",
-            adapter="openai",
-            adapter_version="2024-01-01",
-            adapter_config={"model": "gemma-4", "headers": {"X-Mode": "fast"}},
-            preset="llm",
-            source="url",
-            source_config={"url": "https://litellm.example/v1"},
-            json_value={"note": "keep"},
-        )
-        await secrets.set_secret(
-            self.project.pk, secrets.component_key_name(source.pid), "sk-source-secret"
-        )
-        await secrets.set_secret_header(source, "X-Tenant", "tenant-secret")
-
-        with mock.patch(
-            "aisc_backend.routers.component.log_action", new=mock.Mock()
-        ) as audit:
-            res = await client.post(
-                f"/{source.pid}/clone-llm", json={"scope": "configurator"}
-            )
-        self.assertEqual(res.status_code, 200, res.text)
-        body = res.json()
-        self.assertEqual(body["name"], "Gemma model")
-        self.assertEqual(body["component_type"], "endpoint")
-        self.assertEqual(body["url"], "https://litellm.example/v1")
-        self.assertEqual(body["protocol"], "openai-chat")
-        self.assertEqual(body["adapter"], "openai")
-        self.assertEqual(body["adapter_version"], "2024-01-01")
-        self.assertEqual(body["adapter_config"], {"model": "gemma-4", "headers": {"X-Mode": "fast"}})
-        self.assertEqual(body["preset"], "llm")
-        self.assertEqual(body["source"], "url")
-        self.assertEqual(body["source_config"], {"url": "https://litellm.example/v1"})
-        self.assertTrue(body["has_secret"])
-        self.assertEqual(body["secret_headers"], ["X-Tenant"])
-        # Secret values never appear in the response/log metadata.
-        self.assertNotIn("sk-source-secret", res.content.decode())
-        self.assertNotIn("tenant-secret", res.content.decode())
-        metadata = audit.call_args.kwargs["metadata"]
-        self.assertEqual(metadata["scope"], "configurator")
-        self.assertEqual(metadata["clonedFrom"], str(source.pid))
-        self.assertEqual(metadata["component_type"], "endpoint")
-        self.assertNotIn("sk-source-secret", str(metadata))
-
-        cloned = await AIComponent.objects.select_related("system").aget(pid=body["pid"])
-        self.assertIsNone(cloned.system_id)
-        self.assertEqual(cloned.project_id, self.project.pk)
-        self.assertEqual(cloned.json_value, {"note": "keep"})
-        self.assertNotEqual(cloned.secret_key, source.secret_key)
-        self.assertEqual(cloned.secret_key, secrets.component_key_name(cloned.pid))
-        self.assertEqual(
-            await secrets.get_secret(self.project.pk, cloned.secret_key), "sk-source-secret"
-        )
-        self.assertEqual(
-            await secrets.get_secret(
-                self.project.pk, secrets.component_header_name(cloned.pid, "X-Tenant")
-            ),
-            "tenant-secret",
-        )
-        # Source assessed component is untouched.
-        source_after = await AIComponent.objects.aget(pid=source.pid)
-        self.assertEqual(source_after.system_id, self.system.pk)
-        self.assertEqual(
-            await secrets.get_secret(
-                self.project.pk, secrets.component_key_name(source.pid)
-            ),
-            "sk-source-secret",
-        )
-
-    async def test_clone_project_level_llm_into_test_tool_with_custom_name(self):
-        source = await AIComponent.objects.acreate(
-            project=self.project, system=None,
-            name="Judge source", description="", data="",
-            component_type=AIComponentType.ENDPOINT,
-            url="https://judge.example/v1", protocol="openai-chat", adapter="openai",
-            preset="llm", adapter_config={"model": "judge"},
-            source="url", source_config={"url": "https://judge.example/v1"},
-        )
-        res = await client.post(
-            f"/{source.pid}/clone-llm",
-            json={"scope": "test_tool", "name": "Judge copy"},
-        )
-        self.assertEqual(res.status_code, 200, res.text)
-        body = res.json()
-        self.assertEqual(body["name"], "Judge copy")
-        cloned = await AIComponent.objects.aget(pid=body["pid"])
-        self.assertIsNone(cloned.system_id)
-        self.assertEqual(cloned.project_id, self.project.pk)
-        self.assertEqual(cloned.preset, "llm")
-
-    async def test_clone_rejects_non_llm_bad_scope_and_viewer(self):
+    async def test_update_component_roles_are_multi_valued_and_validated(self):
         dataset = await self._component(AIComponentType.DATASET)
-        model = await self._component(AIComponentType.MODEL)
-        rest = await self._component(
-            AIComponentType.ENDPOINT, url="https://rest.example",
-            protocol="rest", adapter="rest",
+        res = await client.patch(
+            f"/{dataset.pid}", json={"roles": ["judge", "assessed", "judge"]},
         )
-        wrong_protocol = await self._component(
-            AIComponentType.ENDPOINT, url="https://agent.example",
-            protocol="agent", adapter="openai",
-        )
-        no_url = await self._component(
-            AIComponentType.ENDPOINT, url="", protocol="openai-chat", adapter="openai",
-        )
-        for comp in (dataset, model, rest, wrong_protocol, no_url):
-            res = await client.post(
-                f"/{comp.pid}/clone-llm", json={"scope": "configurator"}
-            )
-            self.assertEqual(res.status_code, 400, f"{comp.component_type}: {res.text}")
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["roles"], ["assessed", "judge"])
 
-        valid = await self._component(
-            AIComponentType.ENDPOINT, url="https://ok.example",
+        llm = await self._component(
+            AIComponentType.ENDPOINT, url="https://llm.example/v1",
             protocol="openai-chat", adapter="openai",
         )
-        res = await client.post(f"/{valid.pid}/clone-llm", json={"scope": "assessed"})
-        self.assertEqual(res.status_code, 400)
+        res = await client.patch(
+            f"/{llm.pid}", json={"roles": ["tool", "generator"]},
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["roles"], ["generator", "tool"])
 
-        # A viewer may read but not clone (needs editor).
-        viewer_project = await Project.objects.acreate(
-            name="viewer-proj", status=ProjectStatus.Ready
-        )
-        await ProjectMember.objects.acreate(
-            project=viewer_project, subject="development", role=MembershipRole.Viewer
-        )
-        viewer_system = await AISystem.objects.acreate(project=viewer_project)
-        viewer_llm = await AIComponent.objects.acreate(
-            project=viewer_project, system=viewer_system,
-            name="Viewer LLM", description="", data="",
-            component_type=AIComponentType.ENDPOINT,
-            url="https://viewer.example/v1", protocol="openai-chat", adapter="openai",
-        )
-        res = await client.post(
-            f"/{viewer_llm.pid}/clone-llm", json={"scope": "configurator"}
-        )
-        self.assertEqual(res.status_code, 403, res.text)
+        # tool only fits an OpenAI-compatible LLM endpoint
+        res = await client.patch(f"/{dataset.pid}", json={"roles": ["tool"]})
+        self.assertEqual(res.status_code, 400)
+        # invalid slugs are refused and leave existing roles untouched
+        before = (await client.get(f"/{dataset.pid}")).json()["roles"]
+        res = await client.patch(f"/{dataset.pid}", json={"roles": ["not a slug"]})
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual((await client.get(f"/{dataset.pid}")).json()["roles"], before)
+
+    async def test_get_component_does_not_expose_removed_clone_route(self):
+        comp = await self._component(AIComponentType.MODEL)
+        with self.assertRaises(Exception):
+            await client.post(f"/{comp.pid}/clone-llm", json={"scope": "configurator"})
 
     async def test_delete_component(self):
         comp = await self._component(AIComponentType.MODEL)
@@ -423,8 +319,6 @@ class ComponentIsolationTestCase(TestCase):
             self.assertEqual(res.status_code, 404, f"GET {path}: {res.text}")
 
         res = await client.patch(f"/{pid}", json={"name": "hijacked"})
-        self.assertEqual(res.status_code, 404)
-        res = await client.post(f"/{pid}/clone-llm", json={"scope": "configurator"})
         self.assertEqual(res.status_code, 404)
         res = await client.delete(f"/{pid}")
         self.assertEqual(res.status_code, 404)

@@ -110,11 +110,11 @@ class StatsRepository:
 
         # Total datasets and models in project
         total_datasets = await AIComponent.objects.filter(
-            system__project__pid=project_pid,
+            project__pid=project_pid,
             component_type=AIComponentType.DATASET,
         ).acount()
         total_models = await AIComponent.objects.filter(
-            system__project__pid=project_pid,
+            project__pid=project_pid,
             component_type=AIComponentType.MODEL
         ).acount()
 

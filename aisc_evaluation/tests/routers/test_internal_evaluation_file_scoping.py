@@ -34,13 +34,12 @@ async def _evaluation(project: Project) -> Evaluation:
 
 
 async def _dataset_file(project: Project, data: str) -> AIComponent:
-    system = await AISystem.objects.acreate(project=project)
     return await AIComponent.objects.acreate(
+        project=project,
         name=f"dataset-{data}",
         description="",
         data=data,
         component_type=AIComponentType.DATASET,
-        system=system,
     )
 
 

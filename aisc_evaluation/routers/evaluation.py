@@ -11,6 +11,7 @@ from aisc_backend.auth.access import role_or_404
 from aisc_evaluation.models import EvaluationPlugin, EvaluationInput
 from aisc_backend.models import AIComponent
 from aisc_backend.models.ai_system import AIComponentType
+from aisc_backend.services import component_roles
 from aisc_backend.services import components as component_service
 from aisc_plugins.models import PluginConfig
 from aisc_backend.models.common import StorageContainer
@@ -157,8 +158,10 @@ async def create_evaluation_task(request, data: CreateEvaluationRequest):
 
                 slot = slots.get(input_data.name)
                 try:
+                    component_role_slugs = await component_roles.roles_of(component)
                     adapter_id, adapter_version, adapter_config = component_service.resolve_input_adapter(
                         slot, component, input_data.adapter, input_data.adapter_config, adapters,
+                        component_roles_list=component_role_slugs,
                     )
                 except ValueError as exc:
                     raise HttpError(400, str(exc)) from exc

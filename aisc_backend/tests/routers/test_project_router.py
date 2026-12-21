@@ -126,7 +126,7 @@ class ProjectDeleteRouterTestCase(TestCase):
         system = await AISystem.objects.acreate(project=project)
         component = await AIComponent.objects.acreate(
             name="Data", description="", data="s3://bucket/data.csv",
-            component_type=AIComponentType.DATASET, project=project, system=system,
+            component_type=AIComponentType.DATASET, project=project,
         )
         plugin = await Plugin.objects.acreate(
             name="DemoPlugin", display_name="Demo", description="",
@@ -375,11 +375,11 @@ class ProjectComponentRouterTestCase(TestCase):
         self.assertEqual(body["component_type"], "endpoint")
         self.assertEqual(body["secret_key"], "k")
 
-    async def test_create_component_scopes(self):
-        from aisc_backend.models.ai_system import AISystem
+    async def test_create_component_roles(self):
+        from aisc_backend.models.ai_system import AIComponentRole
         project = await owned_project()
 
-        # assessed (default) attaches to the project's AISystem
+        # assessed (default) appears on the project's assessed AISystem
         payload = {
             "name": "assessed llm",
             "component_type": "endpoint",
@@ -389,17 +389,17 @@ class ProjectComponentRouterTestCase(TestCase):
         }
         resp = await client.post(f"/{project.pid}/components", json=payload)
         self.assertEqual(200, resp.status_code, resp.text)
-        assessed = await AIComponent.objects.select_related("system").aget(pid=resp.json()["pid"])
-        self.assertIsNotNone(assessed.system_id)
-        self.assertEqual(assessed.system.project_id, project.pk)
+        assessed = await AIComponent.objects.aget(pid=resp.json()["pid"])
+        self.assertEqual(assessed.project_id, project.pk)
+        self.assertEqual(resp.json()["roles"], ["assessed"])
 
-        # configurator/test_tool create project-level LLM endpoints (system NULL)
-        for scope, name in (("configurator", "cfg llm"), ("test_tool", "tool llm")):
+        # tool-role endpoints (configurator/test tools/judges) are project-level
+        for roles, name in ((["tool"], "cfg llm"), (["tool", "judge"], "judge llm")):
             resp = await client.post(
                 f"/{project.pid}/components",
                 json={
                     "name": name,
-                    "scope": scope,
+                    "roles": roles,
                     "preset": "llm",
                     "fields": {
                         "url": "https://llm.example/v1",
@@ -417,13 +417,22 @@ class ProjectComponentRouterTestCase(TestCase):
             self.assertEqual(body["url"], "https://llm.example/v1")
             self.assertEqual(body["adapter_config"]["model"], "gpt-test")
             self.assertTrue(body["has_secret"])
+            self.assertEqual(body["roles"], sorted(roles))
             row = await AIComponent.objects.aget(pid=body["pid"])
-            self.assertIsNone(row.system_id)
             self.assertEqual(row.project_id, project.pk)
             self.assertIsNotNone(row.secret_key)
+        # a component can carry both core roles and custom roles together
+        stamp = await AIComponent.objects.aget(name="judge llm", project=project)
+        await AIComponentRole.objects.acreate(
+            component=assessed, role="generator", name="generator", description="",
+        )
+        self.assertEqual(
+            sorted([r async for r in AIComponentRole.objects.filter(component=stamp).values_list("role", flat=True)]),
+            ["judge", "tool"],
+        )
 
         endpoints = (await client.get(f"/{project.pid}/endpoints")).json()
-        self.assertEqual({e["name"] for e in endpoints}, {"cfg llm", "tool llm"})
+        self.assertEqual({e["name"] for e in endpoints}, {"cfg llm", "judge llm"})
         system_components = (await client.get(f"/{project.pid}/aisystem")).json()["components"]
         self.assertEqual([c["name"] for c in system_components], ["assessed llm"])
 
@@ -432,7 +441,7 @@ class ProjectComponentRouterTestCase(TestCase):
             f"/{project.pid}/components",
             json={
                 "name": "explicit cfg",
-                "scope": "configurator",
+                "roles": ["tool"],
                 "component_type": "endpoint",
                 "adapter": "openai",
                 "protocol": "openai-chat",
@@ -443,13 +452,28 @@ class ProjectComponentRouterTestCase(TestCase):
         self.assertEqual(200, resp.status_code, resp.text)
         self.assertEqual(resp.json()["preset"], "llm")
 
-        # non-LLM / wrong adapter / invalid scope are refused and create no row
+        # PATCH replaces the role set; custom roles are allowed
+        from ninja.testing import TestAsyncClient
+        from aisc_backend.routers.component import router as component_router
+        component_client = TestAsyncClient(component_router)
+        patched = await component_client.patch(
+            f"/{assessed.pid}", json={"roles": ["assessed", "judge"]},
+        )
+        self.assertEqual(200, patched.status_code, patched.text)
+        self.assertEqual(patched.json()["roles"], ["assessed", "judge"])
+        cleared = await component_client.patch(f"/{assessed.pid}", json={"roles": []})
+        self.assertEqual(200, cleared.status_code, cleared.text)
+        self.assertEqual(cleared.json()["roles"], [])
+        # restore so the aisystem assertion below stays meaningful
+        await component_client.patch(f"/{assessed.pid}", json={"roles": ["assessed"]})
+
+        # invalid role slugs and non-LLM endpoints with the tool role are refused
         before = await AIComponent.objects.filter(project=project).acount()
         bad_payloads = [
-            {"name": "ds", "scope": "configurator", "component_type": "dataset"},
+            {"name": "ds", "roles": ["tool"], "component_type": "dataset"},
             {
                 "name": "wrong adapter",
-                "scope": "configurator",
+                "roles": ["tool"],
                 "component_type": "endpoint",
                 "adapter": "rest",
                 "protocol": "rest",
@@ -457,14 +481,22 @@ class ProjectComponentRouterTestCase(TestCase):
             },
             {
                 "name": "wrong protocol",
-                "scope": "test_tool",
+                "roles": ["tool"],
                 "component_type": "endpoint",
                 "adapter": "openai",
                 "protocol": "agent",
                 "url": "https://x.example",
             },
-            {"name": "bad scope", "scope": "something", "component_type": "endpoint",
-             "adapter": "openai", "protocol": "openai-chat", "url": "https://x.example"},
+            {
+                "name": "no url",
+                "roles": ["tool"],
+                "component_type": "endpoint",
+                "adapter": "openai",
+                "protocol": "openai-chat",
+                "url": "",
+            },
+            {"name": "bad role", "roles": [""], "component_type": "dataset"},
+            {"name": "bad slug", "roles": ["Bad Role"], "component_type": "dataset"},
         ]
         for payload in bad_payloads:
             resp = await client.post(f"/{project.pid}/components", json=payload)
@@ -645,7 +677,7 @@ class ProjectComponentRouterTestCase(TestCase):
         project = await owned_project()
         system = await AISystem.objects.acreate(project=project, name="sys", description="")
         dataset = await AIComponent.objects.acreate(
-            name="ds", component_type=AIComponentType.DATASET, system=system, project=project,
+            name="ds", component_type=AIComponentType.DATASET, project=project,
         )
         full = {
             "version": 1,
@@ -693,10 +725,9 @@ class ProjectComponentRouterTestCase(TestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual(response.data, {})
 
-        system = await AISystem.objects.acreate(project=project, name="sys", description="")
         dataset = await AIComponent.objects.acreate(
             name="ds", description="", data="ds.csv",
-            component_type=AIComponentType.DATASET, system=system,
+            component_type=AIComponentType.DATASET, project=project,
         )
         plugin = await Plugin.objects.acreate(
             name="DemoPlugin", display_name="Demo", package_name="demo-pkg",

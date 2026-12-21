@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 
 from aisc_backend.models.ai_system import AIComponent, AIComponentType
+from aisc_backend.services import component_roles
 from aisc_backend.services import component_secrets as secrets
 from aisc_plugin_interface.adapters import (
     BUILTIN_ADAPTERS,
@@ -336,6 +337,7 @@ def resolve_input_adapter(
     requested: str | None,
     config: dict | None,
     adapters: list[type],
+    component_roles_list: list[str] | None = None,
 ) -> tuple[str, str, dict]:
     """The adapter for one evaluation input (ADR 0009).
 
@@ -344,6 +346,18 @@ def resolve_input_adapter(
     fits. Raises ``ValueError`` when the requested adapter does not fit the
     component. Returns ``(adapter_id, adapter_version, config)``.
     """
+    required_roles = (getattr(slot, "roles", None) or []) if slot is not None else []
+    if required_roles:
+        have_roles = (
+            component_roles_list if component_roles_list is not None
+            else getattr(component, "roles", []) or []
+        )
+        missing = sorted(set(component_roles.normalize_roles(required_roles)) - set(have_roles))
+        if missing:
+            raise ValueError(
+                f"component {component.name!r} does not have required role(s): "
+                f"{', '.join(missing)}"
+            )
     fits, adapter_ids = slot_fit(slot, component, adapters) if slot is not None else (True, [])
     locked = bool(getattr(slot, "adapter_required", False)) and getattr(slot, "adapter", None)
     if locked:
@@ -448,6 +462,7 @@ async def component_row(component: AIComponent) -> dict:
         "secret_key": component.secret_key or "",
         "has_secret": await secrets.component_key_set(component),
         "secret_headers": await secrets.secret_header_names(component),
+        "roles": await component_roles.roles_of(component),
     }
 
 

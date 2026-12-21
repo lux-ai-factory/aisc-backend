@@ -30,17 +30,16 @@ async def owned_project():
 
 class DeriveFeaturesRouterTestCase(TestCase):
     async def get_dataset(self, project, data="ds.csv"):
-        system = await AISystem.objects.acreate(project=project, name="sys", description="")
         return await AIComponent.objects.acreate(
             name="ds", description="", data=data,
-            component_type=AIComponentType.DATASET, system=system,
+            component_type=AIComponentType.DATASET, project=project,
         )
 
     async def test_derive_features_requires_dataset_component(self):
         project = await owned_project()
         model = await AIComponent.objects.acreate(
             name="m", description="", component_type=AIComponentType.MODEL,
-            system=await AISystem.objects.acreate(project=project, name="sys", description=""),
+            project=project,
         )
         res = await client.post(
             f"/{project.pid}/derive-features?source_dataset_pid={str(model.pid)}",
