@@ -58,6 +58,7 @@ class PluginRouterTestCase(TestCase):
             package_name="demo-pkg", version="0.2.0", project=self.project,
         )
         loader = {
+            "list_packages": lambda *a, **k: {"demo-pkg": {"0.2.0": {}}},
             "refresh_package": lambda pkg, version: {
                 "DemoPlugin": type("P", (), {"display_name": "Demo New"})(),
                 "OtherPlugin": type("P", (), {"display_name": "Other"})(),

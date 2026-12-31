@@ -52,8 +52,8 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aisc-plugin-interface", extras = ["report"], path = "wheels/aisc_plugin_interface-0.3.1-py3-none-any.whl" },
-    { name = "aisc-plugin-manager", path = "wheels/aisc_plugin_manager-0.3.1-py3-none-any.whl" },
+    { name = "aisc-plugin-interface", extras = ["report"], path = "wheels/aisc_plugin_interface-0.10.0-py3-none-any.whl" },
+    { name = "aisc-plugin-manager", path = "wheels/aisc_plugin_manager-0.7.0-py3-none-any.whl" },
     { name = "boto3", specifier = "==1.42.7" },
     { name = "cairosvg", specifier = ">=2.9.1" },
     { name = "celery", extras = ["redis"], specifier = ">=5.6.3" },
@@ -86,14 +86,14 @@ requires-dist = [
 
 [[package]]
 name = "aisc-plugin-interface"
-version = "0.3.1"
-source = { path = "wheels/aisc_plugin_interface-0.3.1-py3-none-any.whl" }
+version = "0.10.0"
+source = { path = "wheels/aisc_plugin_interface-0.10.0-py3-none-any.whl" }
 dependencies = [
     { name = "pydantic" },
     { name = "rich" },
 ]
 wheels = [
-    { filename = "aisc_plugin_interface-0.3.1-py3-none-any.whl", hash = "sha256:0c068b314ac04f4eb3117dd14ba4c132a8361f8671ce97c9ea8880a6ab6c6b14" },
+    { filename = "aisc_plugin_interface-0.10.0-py3-none-any.whl", hash = "sha256:cdc36f17a15acef1d9e5ffccc0fbfc6dc240b95c4ebd89cd180c326197c9fcbf" },
 ]
 
 [package.optional-dependencies]
@@ -114,15 +114,15 @@ provides-extras = ["endpoint", "report"]
 
 [[package]]
 name = "aisc-plugin-manager"
-version = "0.3.1"
-source = { path = "wheels/aisc_plugin_manager-0.3.1-py3-none-any.whl" }
+version = "0.7.0"
+source = { path = "wheels/aisc_plugin_manager-0.7.0-py3-none-any.whl" }
 dependencies = [
     { name = "aisc-plugin-interface" },
     { name = "httpx" },
     { name = "packaging" },
 ]
 wheels = [
-    { filename = "aisc_plugin_manager-0.3.1-py3-none-any.whl", hash = "sha256:d3692b7ae73b4f616e5d51abd6c9e48460ca9955114ab83dcfd9d4b1ee3bcbc5" },
+    { filename = "aisc_plugin_manager-0.7.0-py3-none-any.whl", hash = "sha256:d0910de8b41d0b7179ed39aab129fbe5f05bb38b2e3b727bd3fb242ea5da69fa" },
 ]
 
 [package.metadata]

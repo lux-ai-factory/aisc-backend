@@ -105,6 +105,8 @@ def validate_tool_role(component: AIComponent, roles: Iterable[str]) -> None:
 
 
 async def roles_of(component: AIComponent) -> list[str]:
+    if component.pk is None:
+        return []
     rows = [row.role async for row in AIComponentRole.objects.filter(component=component)]
     return sorted(set(rows))
 
@@ -123,6 +125,8 @@ async def add_role(component: AIComponent, role: str) -> AIComponentRole:
     slug = normalize_roles([role])[0] if str(role).strip() else ""
     if not slug:
         raise ValueError("component role cannot be empty")
+    if component.pk is None:
+        raise ValueError("component must be saved before assigning roles")
     row, _ = await AIComponentRole.objects.aget_or_create(
         component=component, role=slug, defaults={"name": slug, "description": ""},
     )
@@ -132,6 +136,8 @@ async def add_role(component: AIComponent, role: str) -> AIComponentRole:
 async def set_roles(component: AIComponent, roles: Iterable[str] | str | None) -> list[str]:
     normalized = normalize_roles(roles)
     validate_tool_role(component, normalized)
+    if component.pk is None:
+        raise ValueError("component must be saved before assigning roles")
     await AIComponentRole.objects.filter(component=component).adelete()
     if normalized:
         await AIComponentRole.objects.abulk_create([

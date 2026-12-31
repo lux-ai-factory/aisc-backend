@@ -11,6 +11,7 @@ evaluation -> measures -> done. External services are mocked in the test client
 helpers (S3) or inline (plugin loader + celery dispatch); immudb is mocked
 suite-wide in aisc_backend/tests/__init__.py.
 """
+import io
 import unittest.mock as mock
 import uuid
 from types import SimpleNamespace
@@ -80,8 +81,15 @@ class IntegrationTestCase(TestCase):
         upload_model_file_result = await model_test_client.upload_model_file(model.pid)
         self.assertIsNotNone(upload_model_file_result.file_name)
 
-        # Create a datashape component derived from the training dataset
-        datashape = await project_test_client.create_project_datashape(project.pid, training_dataset.pid)
+        # Create a datashape component derived from the training dataset. The
+        # dataset bytes come from S3 (the same mocked object the upload wrote).
+        with mock.patch(
+            "aisc_backend.routers.project.file_repository.get_object",
+            return_value={"Body": io.BytesIO(dataset_test_client.csv_file_content)},
+        ):
+            datashape = await project_test_client.create_project_datashape(
+                project.pid, training_dataset.pid
+            )
         self.assertIsNotNone(datashape)
         self.assertEqual(datashape.component_type, "datashape")
         self.assertEqual(datashape.source_dataset_pid, training_dataset.pid)
